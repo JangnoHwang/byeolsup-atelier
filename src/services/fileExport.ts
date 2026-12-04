@@ -9,6 +9,17 @@ export function isNativeApp(): boolean {
   }
 }
 
+/**
+ * 백업 글에서 기기 안에 들어 있는 그림(data:image...)만 뺀다.
+ * 휴대폰 클립보드는 아주 긴 글을 못 담기 때문에, 복사용 백업은 글만 담는다.
+ */
+export function stripEmbeddedImages(json: string): string {
+  const data = JSON.parse(json, (_key, value) =>
+    typeof value === 'string' && value.startsWith('data:image') ? undefined : value
+  );
+  return JSON.stringify(data);
+}
+
 /** 파일 이름에 못 쓰는 글자를 뺀다 */
 export function safeFileName(name: string): string {
   return (name.trim() || '별숲 원고').replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 60).trim();

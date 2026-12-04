@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react';
 import {
   CheckCircle2,
+  ClipboardCopy,
+  ClipboardPaste,
   Download,
   Eye,
   EyeOff,
@@ -19,6 +21,7 @@ import {
   testFamilyProxyConnection,
   type DiscoveredGeminiModels,
 } from '../../services/aiService';
+import { copyText, isNativeApp, stripEmbeddedImages } from '../../services/fileExport';
 import type { AIProviderMode, AgeGroup, ArtStyleId, AuthorSettings, ThemeId } from '../../types';
 
 interface SettingsModalProps {
@@ -93,6 +96,11 @@ export function SettingsModal({
   const [customTextMode, setCustomTextMode] = useState(false);
   const [customImageMode, setCustomImageMode] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // 안드로이드 앱 안에서는 파일 내려받기가 되지 않아 '글자로 복사'를 쓴다
+  const native = isNativeApp();
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteText, setPasteText] = useState('');
+  const [pasteBusy, setPasteBusy] = useState(false);
 
   const handleTest = async (provider: 'gemini' | 'openai') => {
     setTestingProvider(provider);
@@ -134,18 +142,72 @@ export function SettingsModal({
     onNotify('작품 전체를 백업 파일로 내려받았어요. (AI 키·가족 비밀번호는 빼고 저장돼요)');
   };
 
+  /** 작품 전체(그림 빼고)를 글자로 복사한다. 성공하면 true */
+  const handleCopyBackup = async (): Promise<boolean> => {
+    let ok = false;
+    try {
+      ok = await copyText(stripEmbeddedImages(onExportBackup()));
+    } catch {
+      ok = false;
+    }
+    onNotify(
+      ok
+        ? '작품 전체를 글자로 복사했어요. 카카오톡 "나와의 채팅"이나 메모 앱에 붙여 넣어 보관하세요. (그림은 빠져요)'
+        : '복사하지 못했어요. 다시 한 번 눌러 주세요.'
+    );
+    return ok;
+  };
+
+  /** 바꾸기 전 자동 백업 — 웹은 파일로, 안드로이드 앱은 글자 복사로 */
+  const autoBackup = async (): Promise<boolean> => {
+    if (native) return handleCopyBackup();
+    handleDownloadBackup();
+    return true;
+  };
+
+  const handlePasteImport = async () => {
+    const text = pasteText.trim();
+    if (!text) {
+      onNotify('복사해 둔 백업 글을 먼저 붙여 넣어 주세요.');
+      return;
+    }
+    if (
+      !window.confirm(
+        native
+          ? '붙여 넣은 백업으로 이 기기의 작품을 바꿀게요.\n\n바뀌기 전에 지금 작품을 글자로 복사해 둘게요. 계속할까요?'
+          : '붙여 넣은 백업으로 이 기기의 작품을 바꿀게요.\n\n바뀌기 전에 지금 작품을 백업 파일로 자동으로 내려받을게요. 계속할까요?'
+      )
+    ) {
+      return;
+    }
+    setPasteBusy(true);
+    try {
+      await autoBackup();
+      await onImportBackup(text);
+      setPasteText('');
+      setPasteOpen(false);
+      onNotify('붙여 넣은 백업을 불러왔어요!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : '백업 글을 읽지 못했어요. 처음부터 끝까지 빠짐없이 붙여 넣었는지 확인해 주세요.');
+    } finally {
+      setPasteBusy(false);
+    }
+  };
+
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (
       !window.confirm(
-        '백업 파일을 불러오면 지금 이 기기의 작품이 백업 내용으로 바뀌어요.\n\n바뀌기 전에 지금 작품을 백업 파일로 자동으로 내려받을게요. 계속할까요?'
+        native
+          ? '백업 파일을 불러오면 지금 이 기기의 작품이 백업 내용으로 바뀌어요.\n\n바뀌기 전에 지금 작품을 글자로 복사해 둘게요. 계속할까요?'
+          : '백업 파일을 불러오면 지금 이 기기의 작품이 백업 내용으로 바뀌어요.\n\n바뀌기 전에 지금 작품을 백업 파일로 자동으로 내려받을게요. 계속할까요?'
       )
     ) {
       e.target.value = '';
       return;
     }
-    handleDownloadBackup();
+    await autoBackup();
     try {
       const text = await file.text();
       await onImportBackup(text);
@@ -749,9 +811,32 @@ export function SettingsModal({
           <section className="rounded-2xl border border-[#E8DFD1] p-4 space-y-3">
             <h4 className="text-sm font-bold text-[#2F2822]">작품 백업 및 복원</h4>
             <p className="text-xs text-[#6B5E52]">
-              작품은 이 기기 안에만 저장돼요. 휴대폰을 바꾸거나 오래 보관하려면 가끔 백업 파일을 내려받아 두세요. (AI 키·가족 비밀번호는 백업에 들어가지 않아요)
+              작품은 이 기기 안에만 저장돼요. 휴대폰을 바꾸거나 앱을 지웠다 다시 깔기 전에는 꼭 백업해 두세요. (AI 키·가족 비밀번호는 백업에 들어가지 않아요)
             </p>
+            {native && (
+              <p className="text-xs text-[#9A6B4F] bg-[#FAF6EE] rounded-xl px-3 py-2">
+                휴대폰 앱에서는 파일 내려받기가 되지 않아요. 「작품 전체 글자로 복사」를 누른 뒤 카카오톡 &quot;나와의 채팅&quot;이나 메모 앱에 붙여 넣어 보관하세요. 다시 불러올 때는 「글자로 붙여 넣어 불러오기」를 쓰면 돼요. (그림은 빠지고 글·캐릭터·수업 기록이 담겨요)
+              </p>
+            )}
             <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void handleCopyBackup()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#E8DFD1] bg-[#FAF6EE] hover:bg-[#F3ECE0] text-xs font-semibold text-[#2F2822] cursor-pointer"
+              >
+                <ClipboardCopy className="w-3.5 h-3.5" />
+                <span>작품 전체 글자로 복사</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPasteOpen((v) => !v)}
+                aria-expanded={pasteOpen}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#E8DFD1] bg-[#FAF6EE] hover:bg-[#F3ECE0] text-xs font-semibold text-[#2F2822] cursor-pointer"
+              >
+                <ClipboardPaste className="w-3.5 h-3.5" />
+                <span>글자로 붙여 넣어 불러오기</span>
+              </button>
+              {!native && (
               <button
                 type="button"
                 onClick={handleDownloadBackup}
@@ -760,6 +845,7 @@ export function SettingsModal({
                 <Download className="w-3.5 h-3.5" />
                 <span>작품 전체 내려받기</span>
               </button>
+              )}
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
@@ -780,12 +866,15 @@ export function SettingsModal({
                 onClick={async () => {
                   if (
                     window.confirm(
-                      '주의: 내가 쓴 작품·캐릭터·수업 기록이 모두 지워지고 처음 샘플만 남아요.\n\n지우기 전에 지금 작품을 백업 파일로 자동으로 내려받을게요. 계속할까요?'
+                      native
+                        ? '주의: 내가 쓴 작품·캐릭터·수업 기록이 모두 지워지고 처음 샘플만 남아요.\n\n지우기 전에 지금 작품을 글자로 복사해 둘게요. 계속할까요?'
+                        : '주의: 내가 쓴 작품·캐릭터·수업 기록이 모두 지워지고 처음 샘플만 남아요.\n\n지우기 전에 지금 작품을 백업 파일로 자동으로 내려받을게요. 계속할까요?'
                     )
                   ) {
-                    handleDownloadBackup();
+                    const backedUp = await autoBackup();
+                    if (!backedUp && !window.confirm('백업 복사에 실패했어요. 그래도 지울까요?')) return;
                     await onResetSamples();
-                    onNotify('백업 파일을 내려받고, 처음 샘플 상태로 되돌렸어요.');
+                    onNotify(native ? '작품을 글자로 복사해 두고, 처음 샘플 상태로 되돌렸어요.' : '백업 파일을 내려받고, 처음 샘플 상태로 되돌렸어요.');
                   }
                 }}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#ECCAC0] bg-[#F9EAE4]/60 hover:bg-[#F9EAE4] text-xs font-medium text-[#B35638] cursor-pointer ml-auto"
@@ -794,6 +883,27 @@ export function SettingsModal({
                 <span>처음 상태로 되돌리기</span>
               </button>
             </div>
+            {pasteOpen && (
+              <div className="space-y-2">
+                <textarea
+                  value={pasteText}
+                  onChange={(e) => setPasteText(e.target.value)}
+                  rows={5}
+                  placeholder="복사해 둔 백업 글을 여기에 길게 눌러 붙여 넣으세요."
+                  className="w-full rounded-xl border border-[#E8DFD1] bg-[#FFFDF9] px-3 py-2 text-xs text-[#2F2822] font-mono"
+                  aria-label="백업 글 붙여 넣기"
+                />
+                <button
+                  type="button"
+                  onClick={() => void handlePasteImport()}
+                  disabled={pasteBusy}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#D97757] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{pasteBusy ? '불러오는 중…' : '이 글로 불러오기'}</span>
+                </button>
+              </div>
+            )}
           </section>
 
           {/* 이전 버전 화면 (2026-12-05 보관본) */}

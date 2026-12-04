@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { exportRawDatabaseJson } from '../../services/storage';
+import { copyText, isNativeApp, stripEmbeddedImages } from '../../services/fileExport';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -30,6 +31,12 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     this.setState({ backupStatus: 'working' });
     try {
       const json = await exportRawDatabaseJson();
+      // 안드로이드 앱 안에서는 파일 내려받기가 안 되므로 글자(그림 빼고)로 복사한다
+      if (isNativeApp()) {
+        const ok = await copyText(stripEmbeddedImages(json));
+        this.setState({ backupStatus: ok ? 'done' : 'failed' });
+        return;
+      }
       const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -80,7 +87,11 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             </button>
           </div>
           {backupStatus === 'done' && (
-            <p className="text-xs text-[#4E7A5A]">백업 파일을 내려받았어요. 설정 → 백업 불러오기로 되살릴 수 있어요.</p>
+            <p className="text-xs text-[#4E7A5A]">
+              {isNativeApp()
+                ? '작품을 글자로 복사했어요. 카카오톡 "나와의 채팅"이나 메모 앱에 붙여 넣어 두세요. 설정 → 글자로 붙여 넣어 불러오기로 되살릴 수 있어요.'
+                : '백업 파일을 내려받았어요. 설정 → 백업 불러오기로 되살릴 수 있어요.'}
+            </p>
           )}
           {backupStatus === 'failed' && (
             <p className="text-xs text-[#A4452A]">백업을 만들지 못했어요. 새로고침한 뒤 설정에서 다시 해 주세요.</p>
