@@ -61,7 +61,7 @@ export function LibraryView({
             내가 피워낸 소중한 동화책 ({books.length}권)
           </h2>
           <p className="text-sm text-[#6B5E52] mt-1">
-            책을 열어 양면 펼침으로 감상하고, 소리 내어 구연하며 PDF 동화책으로 소장해 보세요.
+            책을 열어 양면 펼침으로 감상하고, 소리 내어 읽어 보며 퇴고하고, PDF 동화책으로 소장해 보세요.
           </p>
         </div>
 

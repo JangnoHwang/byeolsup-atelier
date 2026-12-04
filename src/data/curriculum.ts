@@ -1,7 +1,8 @@
 import type { Lesson } from '../types';
+import { STAGE5_LESSONS } from './curriculumStage5';
 
 export const STAGE_META: {
-  stage: 1 | 2 | 3 | 4;
+  stage: 1 | 2 | 3 | 4 | 5;
   title: string;
   subtitle: string;
   badge: string;
@@ -30,10 +31,17 @@ export const STAGE_META: {
   },
   {
     stage: 4,
-    title: '동화구연 리듬, 문체, 그리고 따뜻한 퇴고',
+    title: '소리와 문체, 그리고 따뜻한 퇴고',
     subtitle: '소리 내어 읽을 때 음악처럼 흐르는 문장을 다듬고 첫 책을 완성해요',
     badge: 'STAGE 04 · 문체와 완성',
     color: '#8E7FA8',
+  },
+  {
+    stage: 5,
+    title: '등단 준비 — 심사대에 올릴 원고',
+    subtitle: '그림책 너머 단편동화의 그릇에 담고, 낯선 독자와 심사위원의 눈을 통과해요',
+    badge: 'STAGE 05 · 등단 준비',
+    color: '#5B7A99',
   },
 ];
 
@@ -675,4 +683,5 @@ export const CURRICULUM_LESSONS: Lesson[] = [
     demoCoachFeedback:
       '첫 문장부터 마지막 마침표까지, 작가의 따뜻한 호흡과 진심이 고스란히 담긴 아름다운 마무리입니다! 웅덩이에 뜬 무지개와 다음 날을 기약하는 미소가 독자의 가슴에 포근한 여운을 오래도록 남겨 주네요. 이제 정말 첫 동화책을 펴낼 준비가 되셨습니다!',
   },
+  ...STAGE5_LESSONS,
 ];

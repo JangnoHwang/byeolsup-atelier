@@ -475,7 +475,7 @@ export function BookReaderModal({
                 {currentPage.narrationNote && (
                   <div className="rounded-xl bg-[#FAF6EE] border border-[#E8DFD1] px-4 py-3 text-xs text-[#6B5E52]">
                     <span className="font-semibold text-[#D97757] mr-1.5">
-                      동화구연 팁:
+                      읽어 주기 팁:
                     </span>
                     {currentPage.narrationNote}
                   </div>
@@ -561,7 +561,7 @@ export function BookReaderModal({
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="flex items-center gap-1.5 text-xs text-[#6B5E52]">
               <Volume2 className="w-4 h-4 text-[#D97757]" />
-              <span className="font-medium text-[#2F2822]">동화구연</span>
+              <span className="font-medium text-[#2F2822]">읽어 주기</span>
             </div>
 
             <button

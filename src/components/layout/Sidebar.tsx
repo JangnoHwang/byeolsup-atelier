@@ -35,7 +35,7 @@ const NAV_ITEMS: {
   icon: typeof Home;
 }[] = [
   { id: 'home', label: '아틀리에 홈', sub: '오늘의 영감과 성장', icon: Home },
-  { id: 'academy', label: '동화 아카데미', sub: '4단계 12강 작법 수업', icon: GraduationCap },
+  { id: 'academy', label: '동화 아카데미', sub: '5단계 16강 작법 수업', icon: GraduationCap },
   { id: 'studio', label: '동화 스튜디오', sub: 'AI와 글·그림 한 번에 만들기', icon: Sparkles },
   { id: 'workshop', label: '집필실', sub: '원고 쓰기 · 편집자 첨삭', icon: Feather },
   { id: 'world', label: '캐릭터·세계관 카드집', sub: '인물 카드 · 이야기 세계', icon: Users },

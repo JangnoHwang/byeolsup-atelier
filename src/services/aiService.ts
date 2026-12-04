@@ -1424,12 +1424,14 @@ function buildDemoCoachingFeedback(params: {
 
   const pageTurning = hasPageTurner ? 5 : rhythm.sentenceCount >= 2 ? 4 : 3;
 
+  // 체험판 점수는 4점까지만 (5점은 실제 AI 편집자가 판단)
+  const cap = (n: number) => Math.min(4, n);
   const scores: CoachingRubricScores = {
-    ageFit,
-    rhythm: rhythmScore,
-    visualVividness,
-    emotionalWarmth,
-    pageTurning,
+    ageFit: cap(ageFit),
+    rhythm: cap(rhythmScore),
+    visualVividness: cap(visualVividness),
+    emotionalWarmth: cap(emotionalWarmth),
+    pageTurning: cap(pageTurning),
   };
 
   const strengths: string[] = [];
@@ -1510,8 +1512,8 @@ export async function coachManuscript(params: {
   }
 
   const ageInfo = getAgeGuideline(ageGroup);
-  const prompt = `당신은 다정하고 통찰력 있는 아동문학 수석 편집자입니다.
-작가가 쓴 동화 원고를 소리 내어 읽는 구연 관점에서 꼼꼼히 읽고 아래 JSON 형식으로 코칭해 주세요.
+  const prompt = `당신은 출판사 투고 원고와 신춘문예·공모전 응모작을 많이 읽어 온 아동문학 편집자입니다. 솔직하되 작가를 존중하는 말투로 말합니다.
+작가는 등단과 출판을 준비하고 있습니다. 이 원고를 실제 투고 원고라고 생각하고 꼼꼼히 읽은 뒤 아래 JSON 형식으로 코칭해 주세요.
 
 [작품 정보]
 - 제목: ${bookTitle}
@@ -1525,10 +1527,14 @@ ${pageText}
 - 고칠 점은 가장 중요한 1~2개만 고르고, 고칠 문장은 원고에서 그대로 따옴표로 인용한 뒤 어떻게 바꾸면 좋을지 말해 주세요.
 - 리라이팅 예시는 작가의 문체·말투·낱말 고르는 버릇을 그대로 살리고, 필요한 곳만 손보세요.
 - 점수 기준(모든 항목 공통): 5 = 그대로 투고해도 됨, 4 = 작은 손질만 필요, 3 = 출판 전에 손볼 곳이 있음, 2 = 구조를 손질해야 함, 1 = 다시 쓰기를 권함.
+- 점수를 후하게 주지 마세요. 평범한 습작 원고는 3점이 기준이고, 5점은 정말 그대로 투고할 수 있을 때만 줍니다.
+- rhythm은 소리 내어 읽었을 때의 문장 리듬(퇴고용)입니다.
+- 교훈을 직접 말하는 문장, 어른의 시선으로 설명하는 문장, 흔한 설정(어디서 본 듯한 이야기)이 있으면 꼭 짚어 주세요.
+- 리라이팅은 예시일 뿐입니다. 작가가 스스로 고칠 수 있도록 '왜' 바꾸는지를 improvements에 설명하세요.
 
 [반환 JSON 스키마]
 {
-  "overallComment": "원고 전체에 대한 따뜻한 총평 (2문장)",
+  "overallComment": "원고에 대한 솔직하고 존중하는 총평 (2문장: 가장 좋은 점 하나, 투고 전에 가장 먼저 고칠 점 하나)",
   "scores": {
     "ageFit": 1~5 정수,
     "rhythm": 1~5 정수,
@@ -1606,7 +1612,7 @@ export async function coachLessonPractice(params: {
       );
     }
     if (hasQuote) {
-      notes.push('인물의 대사가 들어가 구연할 때 호흡 변화가 잘 살아납니다.');
+      notes.push('인물의 대사가 들어가 소리 내어 읽을 때 호흡 변화가 잘 살아납니다.');
     }
     if (trimmedAnswer.length < 25) {
       notes.push('감각 단서(소리·빛·촉감)를 한 가지 더 보태면 문장이 더욱 풍성해질 거예요.');

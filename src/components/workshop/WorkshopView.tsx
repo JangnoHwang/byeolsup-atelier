@@ -29,7 +29,7 @@ import {
   STORY_OPENERS,
 } from '../../data/expressions';
 import { coachManuscript, generateIllustration } from '../../services/aiService';
-import { analyzeStoryRhythm } from '../../services/rhythmAnalyzer';
+import { analyzeStoryRhythm, countManuscriptPaper } from '../../services/rhythmAnalyzer';
 import {
   isSpeechSupported,
   speakSegments,
@@ -63,7 +63,7 @@ type TreasureCategory = ExpressionItem['category'] | 'verbs' | 'formulas';
 
 const SCORE_LABELS: { key: keyof CoachingFeedback['scores']; label: string }[] = [
   { key: 'ageFit', label: '연령 적합도' },
-  { key: 'rhythm', label: '구연 리듬감' },
+  { key: 'rhythm', label: '문장 리듬' },
   { key: 'visualVividness', label: '장면 생생함' },
   { key: 'emotionalWarmth', label: '감정 공감' },
   { key: 'pageTurning', label: '페이지 넘김' },
@@ -103,6 +103,12 @@ export function WorkshopView({
   const [checkedIds, setCheckedIds] = useState<Record<string, boolean>>({});
   const [coaching, setCoaching] = useState<CoachingFeedback | null>(null);
   const [coachingBusy, setCoachingBusy] = useState(false);
+  // 편집자 제안을 넣기 전 원고 (되돌리기용)
+  const [rewriteUndo, setRewriteUndo] = useState<{
+    pageId: string;
+    text: string;
+    aiAssisted?: boolean;
+  } | null>(null);
   const [illustBusy, setIllustBusy] = useState(false);
   const [isSpeakingPage, setIsSpeakingPage] = useState(false);
   const [workshopError, setWorkshopError] = useState<string | null>(null);
@@ -213,6 +219,22 @@ export function WorkshopView({
     if (!workingBook || !currentPage) return null;
     return analyzeStoryRhythm(currentPage.text, workingBook.ageGroup);
   }, [currentPage, workingBook]);
+
+  // 원고지 매수 (200자 원고지 기준)
+  const pagePaper = useMemo(
+    () => (currentPage ? countManuscriptPaper(currentPage.text) : null),
+    [currentPage]
+  );
+  const bookPaper = useMemo(
+    () =>
+      workingBook
+        ? countManuscriptPaper(workingBook.pages.map((p) => p.text).join('\n'))
+        : null,
+    [workingBook]
+  );
+  const aiPageCount = workingBook
+    ? workingBook.pages.filter((p) => p.aiAssisted).length
+    : 0;
 
   const linkedChars = useMemo(() => {
     if (!workingBook) return [];
@@ -383,6 +405,7 @@ export function WorkshopView({
         settings,
       });
       setCoaching(res);
+      setRewriteUndo(null);
       onNotify('아동문학 수석 편집자의 코칭 리포트가 도착했어요!');
     } catch (err) {
       const msg =
@@ -395,9 +418,21 @@ export function WorkshopView({
   };
 
   const handleApplyRewrite = () => {
-    if (!coaching?.rewriteSuggestion) return;
-    updateCurrentPage({ text: coaching.rewriteSuggestion });
-    onNotify('편집자의 리라이팅 제안을 원고에 적용했어요! 잠시 뒤 자동으로 저장돼요.');
+    if (!coaching?.rewriteSuggestion || !currentPage) return;
+    setRewriteUndo({
+      pageId: currentPage.id,
+      text: currentPage.text,
+      aiAssisted: currentPage.aiAssisted,
+    });
+    updateCurrentPage({ text: coaching.rewriteSuggestion, aiAssisted: true });
+    onNotify('편집자 제안을 원고에 넣었어요. 마음에 안 들면 「되돌리기」를 누르세요.');
+  };
+
+  const handleUndoRewrite = () => {
+    if (!rewriteUndo || !currentPage || rewriteUndo.pageId !== currentPage.id) return;
+    updateCurrentPage({ text: rewriteUndo.text, aiAssisted: rewriteUndo.aiAssisted });
+    setRewriteUndo(null);
+    onNotify('제안을 넣기 전 원고로 되돌렸어요.');
   };
 
   const handleGeneratePageArt = async () => {
@@ -734,6 +769,14 @@ export function WorkshopView({
                 <h3 className="font-serif-book font-bold text-lg text-[#2F2822]">
                   {currentPage.pageNumber}쪽 원고지
                 </h3>
+                {currentPage.aiAssisted && (
+                  <span
+                    className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#F3ECFA] text-[#6B4A8A]"
+                    title="AI가 쓰거나 고친 문장이 들어 있어요. 투고 전에 직접 고쳐 쓰세요."
+                  >
+                    AI 도움
+                  </span>
+                )}
               </div>
 
               <div className="flex items-center gap-2">
@@ -793,6 +836,27 @@ export function WorkshopView({
               className="w-full manuscript-paper rounded-2xl border border-[#E8DFD1] px-4 py-3 font-serif-book text-base sm:text-lg text-[#2F2822] focus:outline-none focus:border-[#D97757]"
             />
 
+            {/* 원고지 매수 */}
+            {pagePaper && bookPaper && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#6B5E52]">
+                <span>
+                  이 쪽 <strong className="text-[#2F2822]">{pagePaper.charCount}자</strong>
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  책 전체 <strong className="text-[#2F2822]">{bookPaper.charCount}자</strong>,
+                  200자 원고지 약{' '}
+                  <strong className="text-[#2F2822]">{bookPaper.sheets}매</strong>
+                </span>
+                {aiPageCount > 0 && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-[#6B4A8A]">AI 도움 {aiPageCount}쪽</span>
+                  </>
+                )}
+              </div>
+            )}
+
             {/* 장면 설명 & 낭독 팁 */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="space-y-1">
@@ -812,7 +876,7 @@ export function WorkshopView({
 
               <label className="space-y-1">
                 <span className="text-[11px] font-bold text-[#6B5E52]">
-                  동화구연 낭독 팁
+                  읽어 주기 메모
                 </span>
                 <input
                   type="text"
@@ -832,7 +896,7 @@ export function WorkshopView({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-bold text-[#2F2822] flex items-center gap-1.5">
                     <Activity className="w-4 h-4 text-[#6E8B74]" />
-                    동화구연 리듬 체크
+                    소리 내어 읽기 점검 (퇴고용)
                   </span>
                   <span
                     className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
@@ -1055,18 +1119,47 @@ export function WorkshopView({
 
                       <div className="rounded-2xl bg-[#FFFDF9] border border-[#D97757]/50 p-4 space-y-2.5">
                         <div className="text-xs font-bold text-[#D97757]">
-                          편집자의 리라이팅 제안
+                          편집자의 고쳐 쓰기 예시
                         </div>
-                        <p className="font-serif-book text-sm text-[#2F2822] leading-relaxed">
+                        {currentPage &&
+                          !(rewriteUndo && rewriteUndo.pageId === currentPage.id) &&
+                          currentPage.text.trim() !== coaching.rewriteSuggestion.trim() && (
+                            <div className="rounded-xl bg-[#FAF6EE] border border-[#EFE7DA] p-2.5">
+                              <div className="text-[11px] font-bold text-[#8B7B6B] mb-1">
+                                지금 내 원고
+                              </div>
+                              <p className="font-serif-book text-sm text-[#6B5E52] leading-relaxed whitespace-pre-line">
+                                {currentPage.text}
+                              </p>
+                            </div>
+                          )}
+                        <div className="text-[11px] font-bold text-[#8B7B6B]">
+                          편집자 예시
+                        </div>
+                        <p className="font-serif-book text-sm text-[#2F2822] leading-relaxed whitespace-pre-line">
                           {coaching.rewriteSuggestion}
                         </p>
-                        <button
-                          type="button"
-                          onClick={handleApplyRewrite}
-                          className="w-full py-2 rounded-xl bg-[#2F2822] hover:bg-[#463C34] text-white text-xs font-semibold cursor-pointer"
-                        >
-                          원고지에 바로 적용하기
-                        </button>
+                        <p className="text-[11px] text-[#6B5E52] leading-relaxed">
+                          예시는 참고용이에요. 공모전·투고 원고는 직접 고쳐 쓴 글이어야 해요
+                          (응모 요강의 AI 사용 규정을 꼭 확인하세요).
+                        </p>
+                        {rewriteUndo && currentPage && rewriteUndo.pageId === currentPage.id ? (
+                          <button
+                            type="button"
+                            onClick={handleUndoRewrite}
+                            className="w-full min-h-11 py-2 rounded-xl border border-[#2F2822] text-[#2F2822] text-xs font-semibold cursor-pointer"
+                          >
+                            되돌리기 (넣기 전 원고로)
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={handleApplyRewrite}
+                            className="w-full min-h-11 py-2 rounded-xl bg-[#2F2822] hover:bg-[#463C34] text-white text-xs font-semibold cursor-pointer"
+                          >
+                            이 예시를 원고에 넣기 (되돌릴 수 있어요)
+                          </button>
+                        )}
                       </div>
 
                       <p className="text-xs text-[#6B5E52] italic bg-[#FAF6EE] rounded-xl p-3 border border-[#EFE7DA]">

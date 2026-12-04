@@ -231,7 +231,10 @@ export function InstantStudioView({
         settings
       );
 
-      const saved = await onSaveBook(generated);
+      const saved = await onSaveBook({
+        ...generated,
+        pages: generated.pages.map((p) => ({ ...p, aiAssisted: true })),
+      });
       draftRef.current = saved;
       setDraftBook(saved);
       const willIllustrate = settings.provider !== 'demo' && autoIllustrate;
@@ -400,6 +403,10 @@ export function InstantStudioView({
           </h2>
           <p className="text-sm text-[#6B5E52] mt-1">
             대상 연령과 화풍, 주인공을 고르면 스토리와 일관된 삽화 설계도가 바로 피어납니다.
+          </p>
+          <p className="text-xs text-[#6B4A8A] mt-2 leading-relaxed">
+            여기서 만든 글은 AI가 쓴 연습용 초안이에요. 공모전·투고에 낼 원고는 직접 쓴 글이어야
+            해요 — 집필실에서 내 문장으로 다시 써 보세요.
           </p>
         </div>
 

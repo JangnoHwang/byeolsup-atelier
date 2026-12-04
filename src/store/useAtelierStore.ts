@@ -361,7 +361,7 @@ export function useAtelierStore(options: AtelierStoreOptions = {}) {
       {
         id: 'master-graduate',
         title: '별숲 아카데미 수료',
-        description: '12강의 모든 동화 작법 수업을 마쳤어요',
+        description: `${CURRICULUM_LESSONS.length}강의 모든 동화 작법 수업을 마쳤어요`,
         earned: completedLessonCount >= CURRICULUM_LESSONS.length,
         icon: '🏆',
       },

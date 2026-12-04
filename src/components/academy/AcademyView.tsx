@@ -96,6 +96,13 @@ export function AcademyView({
 
   const handleToggleComplete = async () => {
     const nextState = !isCompleted;
+    // 수료 기준: 아래 실습 칸에 직접 50자 이상 써 보기
+    if (nextState && practiceText.trim().length < 50) {
+      onNotify(
+        `수료하려면 아래 실습 칸에 직접 50자 이상 써 보세요. (지금 ${practiceText.trim().length}자)`
+      );
+      return;
+    }
     await onSaveLessonWork(currentLesson.id, { completed: nextState });
     onNotify(
       nextState
@@ -110,10 +117,10 @@ export function AcademyView({
       <div className="atelier-card rounded-3xl p-6 flex flex-wrap items-center justify-between gap-4">
         <div>
           <span className="text-xs font-semibold text-[#6E8B74] uppercase tracking-wider">
-            동화 아카데미 · 4단계 12강 커리큘럼
+            동화 아카데미 · {STAGE_META.length}단계 {CURRICULUM_LESSONS.length}강 커리큘럼
           </span>
           <h2 className="text-2xl font-bold font-serif-book text-[#2F2822] mt-1">
-            왕초보부터 첫 동화책 출간까지, 다정한 작법 수업
+            왕초보부터 등단 준비까지, 다정한 작법 수업
           </h2>
           <p className="text-sm text-[#6B5E52] mt-1">
             읽고 바로 실습한 글이 내 첫 동화의 씨앗이 됩니다.
@@ -123,7 +130,7 @@ export function AcademyView({
         <div className="flex flex-wrap gap-2">
           {(
             [
-              { id: 'all', label: '전체 12강' },
+              { id: 'all', label: `전체 ${CURRICULUM_LESSONS.length}강` },
               { id: 'picture-book', label: '영유아 그림책 중심' },
               { id: 'chapter-story', label: '초등 저학년 동화 중심' },
             ] as { id: TrackFilter; label: string }[]
@@ -152,7 +159,7 @@ export function AcademyView({
           className="w-full atelier-card rounded-2xl px-4 py-3 flex items-center justify-between text-xs font-bold text-[#2F2822] cursor-pointer"
         >
           <span>
-            전체 12강 목차 ({currentLesson.order}강 · {currentLesson.title})
+            전체 {CURRICULUM_LESSONS.length}강 목차 ({currentLesson.order}강 · {currentLesson.title})
           </span>
           {mobileTocOpen ? (
             <ChevronUp className="w-4 h-4 text-[#6B5E52]" />
@@ -309,7 +316,7 @@ export function AcademyView({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="rounded-2xl bg-[#FCF4DF]/55 border border-[#EED9A1] p-4 space-y-1.5">
                 <div className="text-xs font-bold text-[#8A6719]">
-                  영유아 그림책(만 2~4세) 적용 팁
+                  {currentLesson.ageLabels?.toddler ?? '영유아 그림책(만 2~4세) 적용 팁'}
                 </div>
                 <p className="text-xs sm:text-sm text-[#2F2822] leading-relaxed">
                   {currentLesson.ageComparison.toddler}
@@ -317,7 +324,7 @@ export function AcademyView({
               </div>
               <div className="rounded-2xl bg-[#F0EDF6]/70 border border-[#DDD5EB] p-4 space-y-1.5">
                 <div className="text-xs font-bold text-[#675785]">
-                  초등 저학년 동화(7~10세) 적용 팁
+                  {currentLesson.ageLabels?.elementary ?? '초등 저학년 동화(7~10세) 적용 팁'}
                 </div>
                 <p className="text-xs sm:text-sm text-[#2F2822] leading-relaxed">
                   {currentLesson.ageComparison.elementary}
@@ -434,8 +441,10 @@ export function AcademyView({
                     {coachingLoading ? '편집자가 읽는 중...' : 'AI 편집자 코칭 받기'}
                   </span>
                 </button>
+                {!currentLesson.hideStudioSeed && (
                 <button
                   type="button"
+                  title="AI가 이 씨앗으로 연습용 그림책을 만들어 줘요. 투고 원고는 직접 쓰세요."
                   onClick={() =>
                     onStartStudioWithSeed({
                       topic: practiceText.trim() || currentLesson.sampleAnswer,
@@ -447,11 +456,12 @@ export function AcademyView({
                           : settings.defaultAgeGroup,
                     })
                   }
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#D97757] hover:bg-[#C66546] text-white text-xs font-semibold cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-11 rounded-xl border border-[#D97757] text-[#B35638] hover:bg-[#F9EAE4] text-xs font-semibold cursor-pointer"
                 >
                   <Sparkles className="w-4 h-4" />
-                  <span>이 아이디어로 동화 만들기</span>
+                  <span>AI 예시 그림책 보기</span>
                 </button>
+                )}
               </div>
             </div>
 

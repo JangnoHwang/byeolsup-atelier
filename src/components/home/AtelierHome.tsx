@@ -79,8 +79,8 @@ export function AtelierHome({
               오늘은 어떤 마음을 동화로 피워볼까요?
             </h2>
             <p className="text-sm sm:text-base text-[#6B5E52] leading-relaxed">
-              체계적인 12강 동화 작법 수업으로 기초를 다지고, 동화 스튜디오에서
-              아름다운 삽화와 함께 나만의 첫 그림책을 완성해 보세요.
+              단계별 동화 작법 수업으로 기초부터 등단 준비까지 다지고, 집필실에서
+              내 문장으로 첫 원고를 완성해 보세요.
             </p>
           </div>
 
@@ -152,7 +152,7 @@ export function AtelierHome({
             동화 아카데미
           </h3>
           <p className="mt-1 text-xs text-[#6B5E52] leading-relaxed">
-            영유아 그림책부터 초등 동화까지 4단계 12강 실습 &amp; 편집자 첨삭
+            그림책·초등 동화부터 등단 준비까지 5단계 16강 실습 &amp; 편집자 첨삭
           </p>
           <div className="mt-3 text-xs font-semibold text-[#44634A] flex items-center gap-1">
             <span>수업실 가기</span>
@@ -192,7 +192,7 @@ export function AtelierHome({
             집필실
           </h3>
           <p className="mt-1 text-xs text-[#6B5E52] leading-relaxed">
-            원고지 집필, 동화구연 리듬 체크, 의성어·의태어 보물상자 활용
+            원고지 집필, 원고지 매수 확인, 소리 내어 읽기 점검, 의성어·의태어 보물상자
           </p>
           <div className="mt-3 text-xs font-semibold text-[#675785] flex items-center gap-1">
             <span>원고지 펼치기</span>

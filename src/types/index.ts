@@ -30,6 +30,8 @@ export interface StoryPage {
   imageUrl?: string;
   /** true면 AI 그림이 아니라 앱이 임시로 넣은 스케치 */
   isSketch?: boolean;
+  /** true면 이 쪽 글에 AI가 쓰거나 고친 문장이 들어 있음 (투고 전 확인용) */
+  aiAssisted?: boolean;
   narrationNote: string;
   illustrationStyle?: ArtStyleId;
 }
@@ -100,7 +102,7 @@ export interface LessonBeforeAfter {
 
 export interface Lesson {
   id: string;
-  stage: 1 | 2 | 3 | 4;
+  stage: 1 | 2 | 3 | 4 | 5;
   stageTitle: string;
   order: number;
   title: string;
@@ -113,6 +115,13 @@ export interface Lesson {
     toddler: string;
     elementary: string;
   };
+  /** 연령 팁 두 칸의 제목을 강마다 바꿀 때 (없으면 영유아/초등 저학년) */
+  ageLabels?: {
+    toddler: string;
+    elementary: string;
+  };
+  /** true면 'AI로 예시 그림책 만들기' 단추를 숨김 (실무 강의) */
+  hideStudioSeed?: boolean;
   beforeAfter: LessonBeforeAfter;
   editorSecret: string;
   practiceTitle: string;
