@@ -1,0 +1,347 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --paper-bg: #FAF6EE;
+    --paper-card: #FFFDF9;
+    --paper-kraft: #F3ECE0;
+    --border-kraft: #E8DFD1;
+    --ink-primary: #2F2822;
+    --ink-sepia: #6B5E52;
+    --ink-muted: #9A8B7C;
+    --accent-coral: #D97757;
+    --accent-coral-soft: #F9EAE4;
+    --accent-sage: #6E8B74;
+    --accent-sage-soft: #EAF1EB;
+    --accent-mustard: #E5B85B;
+    --accent-mustard-soft: #FCF4DF;
+    --accent-lavender: #8E7FA8;
+    --accent-lavender-soft: #F0EDF6;
+  }
+
+  html,
+  body {
+    background-color: var(--paper-bg);
+    color: var(--ink-primary);
+    font-family: 'Gowun Dodum', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: contain;
+    touch-action: manipulation;
+  }
+
+  .safe-top {
+    padding-top: max(0.75rem, env(safe-area-inset-top));
+  }
+
+  .safe-bottom {
+    padding-bottom: max(0.375rem, env(safe-area-inset-bottom));
+  }
+
+  h1, h2, h3, .font-serif-book {
+    font-family: 'Gowun Batang', Georgia, serif;
+  }
+
+  .font-hand {
+    font-family: 'Gaegu', cursive, sans-serif;
+  }
+
+  .font-ui {
+    font-family: 'Gowun Dodum', 'Noto Sans KR', sans-serif;
+  }
+}
+
+/* 따뜻한 한지/면지 미세 텍스처 */
+.paper-texture {
+  background-color: var(--paper-bg);
+  background-image:
+    radial-gradient(at 15% 15%, rgba(229, 184, 91, 0.08) 0px, transparent 50%),
+    radial-gradient(at 85% 20%, rgba(217, 119, 87, 0.07) 0px, transparent 48%),
+    radial-gradient(at 50% 90%, rgba(110, 139, 116, 0.07) 0px, transparent 50%),
+    repeating-linear-gradient(
+      0deg,
+      rgba(107, 94, 82, 0.014) 0px,
+      rgba(107, 94, 82, 0.014) 1px,
+      transparent 1px,
+      transparent 28px
+    );
+}
+
+/* 도화지 카드 */
+.atelier-card {
+  background-color: var(--paper-card);
+  border: 1px solid var(--border-kraft);
+  box-shadow: 0 4px 20px rgba(47, 40, 34, 0.045), 0 1px 3px rgba(47, 40, 34, 0.03);
+}
+
+/* 원고지 느낌 에디터 */
+.manuscript-paper {
+  background-color: var(--paper-card);
+  background-image: linear-gradient(to bottom, transparent 35px, rgba(217, 119, 87, 0.08) 36px);
+  background-size: 100% 36px;
+  line-height: 36px;
+}
+
+/* ============================================
+   3종 테마 (paper · blossom · moonlight)
+   ============================================ */
+html[data-theme='blossom'] {
+  --paper-bg: #FDF6F7;
+  --paper-card: #FFFAFB;
+  --paper-kraft: #F8E8EC;
+  --border-kraft: #F0D4DC;
+  --ink-primary: #3A252D;
+  --ink-sepia: #7A5C67;
+  --ink-muted: #A48691;
+  --accent-coral: #D86882;
+  --accent-coral-soft: #FCE8EE;
+  --accent-sage: #5D9688;
+  --accent-sage-soft: #E5F3EF;
+}
+
+html[data-theme='blossom'] .paper-texture {
+  background-color: #FDF6F7;
+  background-image:
+    radial-gradient(at 15% 15%, rgba(244, 182, 194, 0.16) 0px, transparent 50%),
+    radial-gradient(at 85% 20%, rgba(168, 213, 194, 0.12) 0px, transparent 48%),
+    radial-gradient(at 50% 90%, rgba(216, 104, 130, 0.08) 0px, transparent 50%);
+}
+
+html[data-theme='blossom'] .bg-\[\#FAF6EE\] { background-color: #FBF0F3 !important; }
+html[data-theme='blossom'] .bg-\[\#FAF6EE\]\/70 { background-color: rgba(251, 240, 243, 0.72) !important; }
+html[data-theme='blossom'] .bg-\[\#FAF6EE\]\/60 { background-color: rgba(251, 240, 243, 0.62) !important; }
+html[data-theme='blossom'] .bg-\[\#FFFDF9\] { background-color: #FFFAFB !important; }
+html[data-theme='blossom'] .bg-\[\#FFFDF9\]\/95 { background-color: rgba(255, 250, 251, 0.95) !important; }
+html[data-theme='blossom'] .border-\[\#E8DFD1\],
+html[data-theme='blossom'] .border-\[\#EFE7DA\] { border-color: #F0D4DC !important; }
+html[data-theme='blossom'] .bg-\[\#D97757\] { background-color: #D86882 !important; }
+html[data-theme='blossom'] .hover\:bg-\[\#C66546\]:hover { background-color: #C3546F !important; }
+html[data-theme='blossom'] .bg-\[\#F9EAE4\] { background-color: #FCE8EE !important; }
+html[data-theme='blossom'] .text-\[\#D97757\] { color: #D86882 !important; }
+
+html[data-theme='moonlight'] {
+  color-scheme: dark;
+  --paper-bg: #161925;
+  --paper-card: #202434;
+  --paper-kraft: #1B1E2C;
+  --border-kraft: #333A52;
+  --ink-primary: #F4EFE6;
+  --ink-sepia: #C0B6A9;
+  --ink-muted: #8E8799;
+  --accent-coral: #E0896C;
+  --accent-coral-soft: #36252B;
+  --accent-sage: #7DA386;
+  --accent-sage-soft: #1E2E26;
+}
+
+html[data-theme='moonlight'] .paper-texture {
+  background-color: #161925;
+  background-image:
+    radial-gradient(at 15% 15%, rgba(229, 184, 91, 0.08) 0px, transparent 50%),
+    radial-gradient(at 85% 20%, rgba(142, 127, 168, 0.12) 0px, transparent 48%),
+    radial-gradient(at 50% 90%, rgba(110, 139, 116, 0.08) 0px, transparent 50%);
+}
+
+html[data-theme='moonlight'] .atelier-card {
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+}
+
+html[data-theme='moonlight'] .manuscript-paper {
+  background-color: #1B1E2C;
+  background-image: linear-gradient(to bottom, transparent 35px, rgba(224, 137, 108, 0.12) 36px);
+}
+
+html[data-theme='moonlight'] .bg-\[\#FFFDF9\] { background-color: #202434 !important; }
+html[data-theme='moonlight'] .bg-\[\#FFFDF9\]\/95 { background-color: rgba(32, 36, 52, 0.95) !important; }
+html[data-theme='moonlight'] .bg-\[\#FFFDF9\]\/90 { background-color: rgba(32, 36, 52, 0.92) !important; }
+html[data-theme='moonlight'] .bg-\[\#FAF6EE\] { background-color: #1B1E2C !important; }
+html[data-theme='moonlight'] .bg-\[\#FAF6EE\]\/70 { background-color: rgba(27, 30, 44, 0.72) !important; }
+html[data-theme='moonlight'] .bg-\[\#FAF6EE\]\/60 { background-color: rgba(27, 30, 44, 0.65) !important; }
+html[data-theme='moonlight'] .bg-\[\#F3ECE0\],
+html[data-theme='moonlight'] .bg-\[\#F4EDE1\],
+html[data-theme='moonlight'] .bg-\[\#EFE7DA\] { background-color: #282D42 !important; }
+html[data-theme='moonlight'] .hover\:bg-\[\#F3ECE0\]:hover,
+html[data-theme='moonlight'] .hover\:bg-\[\#FAF6EE\]:hover { background-color: #2D334A !important; }
+
+html[data-theme='moonlight'] .bg-\[\#F9EAE4\],
+html[data-theme='moonlight'] .bg-\[\#F9EAE4\]\/70,
+html[data-theme='moonlight'] .bg-\[\#F9EAE4\]\/60,
+html[data-theme='moonlight'] .bg-\[\#F9EAE4\]\/45 { background-color: #36252B !important; }
+html[data-theme='moonlight'] .bg-\[\#EAF1EB\],
+html[data-theme='moonlight'] .bg-\[\#EAF1EB\]\/80,
+html[data-theme='moonlight'] .bg-\[\#EAF1EB\]\/75,
+html[data-theme='moonlight'] .bg-\[\#EAF1EB\]\/60,
+html[data-theme='moonlight'] .bg-\[\#EAF1EB\]\/35 { background-color: #1F3027 !important; }
+html[data-theme='moonlight'] .bg-\[\#FCF4DF\],
+html[data-theme='moonlight'] .bg-\[\#FCF4DF\]\/95,
+html[data-theme='moonlight'] .bg-\[\#FCF4DF\]\/75,
+html[data-theme='moonlight'] .bg-\[\#FCF4DF\]\/60,
+html[data-theme='moonlight'] .bg-\[\#FCF4DF\]\/55 { background-color: #332B1D !important; }
+html[data-theme='moonlight'] .bg-\[\#F0EDF6\],
+html[data-theme='moonlight'] .bg-\[\#F0EDF6\]\/70 { background-color: #282339 !important; }
+html[data-theme='moonlight'] .from-\[\#FFFDF9\] { --tw-gradient-from: #202434 !important; }
+html[data-theme='moonlight'] .via-\[\#FAF6EE\] { --tw-gradient-via: #1C2030 !important; }
+html[data-theme='moonlight'] .to-\[\#F7EDE0\],
+html[data-theme='moonlight'] .to-\[\#F6EDE0\],
+html[data-theme='moonlight'] .to-\[\#FAF6EE\] { --tw-gradient-to: #181B28 !important; }
+
+html[data-theme='moonlight'] .border-\[\#E8DFD1\],
+html[data-theme='moonlight'] .border-\[\#EFE7DA\],
+html[data-theme='moonlight'] .border-\[\#ECCAC0\],
+html[data-theme='moonlight'] .border-\[\#C9DEC9\],
+html[data-theme='moonlight'] .border-\[\#EED9A1\],
+html[data-theme='moonlight'] .border-\[\#DDD5EB\] { border-color: #353C54 !important; }
+
+html[data-theme='moonlight'] .text-\[\#2F2822\] { color: #F4EFE6 !important; }
+html[data-theme='moonlight'] .text-\[\#6B5E52\],
+html[data-theme='moonlight'] .text-\[\#8B7B6B\],
+html[data-theme='moonlight'] .text-\[\#9A8B7C\] { color: #BFB6AA !important; }
+html[data-theme='moonlight'] .text-\[\#B35638\] { color: #F09C7F !important; }
+html[data-theme='moonlight'] .text-\[\#44634A\],
+html[data-theme='moonlight'] .text-\[\#3C5B42\] { color: #9CC7A4 !important; }
+html[data-theme='moonlight'] .text-\[\#8A6719\],
+html[data-theme='moonlight'] .text-\[\#9A6F18\],
+html[data-theme='moonlight'] .text-\[\#6B4E10\] { color: #ECCB78 !important; }
+html[data-theme='moonlight'] .text-\[\#675785\] { color: #C1B3DF !important; }
+html[data-theme='moonlight'] .bg-\[\#2F2822\] { background-color: #D97757 !important; }
+
+html[data-theme='moonlight'] input,
+html[data-theme='moonlight'] select,
+html[data-theme='moonlight'] textarea {
+  color: #F4EFE6;
+  background-color: #1B1E2C;
+}
+
+/* 양면 펼침 책 중앙 접힘 그림자 */
+.book-gutter {
+  position: relative;
+}
+
+.book-gutter::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 36px;
+  transform: translateX(-50%);
+  background: linear-gradient(
+    to right,
+    rgba(47, 40, 34, 0) 0%,
+    rgba(47, 40, 34, 0.07) 44%,
+    rgba(47, 40, 34, 0.14) 50%,
+    rgba(47, 40, 34, 0.07) 56%,
+    rgba(47, 40, 34, 0) 100%
+  );
+  pointer-events: none;
+  z-index: 10;
+}
+
+/* 페이지 넘김 애니메이션 */
+@keyframes pageTurnIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.page-turn-enter {
+  animation: pageTurnIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* 커스텀 스크롤바 */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #F4EDE1;
+}
+::-webkit-scrollbar-thumb {
+  background: #D6C9B6;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #BFAEA0;
+}
+
+/* ============================================
+   인쇄용 PDF 동화책 전용 @media print 스타일
+   ============================================ */
+.print-book-root {
+  display: none;
+}
+
+@media print {
+  @page {
+    margin: 10mm;
+  }
+
+  html,
+  body {
+    background: #FFFFFF !important;
+    color: #2F2822 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* 화면용 앱 전체 숨김 */
+  .no-print {
+    display: none !important;
+  }
+
+  /* 인쇄 전용 동화책 루트만 표시 */
+  .print-book-root {
+    display: block !important;
+    width: 100% !important;
+    color: #2F2822 !important;
+  }
+
+  .print-book-root * {
+    color: #2F2822 !important;
+  }
+
+  .print-sheet {
+    page-break-after: always;
+    break-after: page;
+    width: 100%;
+    min-height: 92vh;
+    box-sizing: border-box;
+    padding: 12mm;
+    background: #FFFDF9 !important;
+    border: 1px solid #E8DFD1;
+    border-radius: 8px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  .print-sheet:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+
+  .print-spread {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10mm;
+    align-items: center;
+    height: 100%;
+  }
+
+  .print-single {
+    display: flex;
+    flex-direction: column;
+    gap: 8mm;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+  }
+}

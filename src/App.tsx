@@ -1,0 +1,318 @@
+import { useCallback, useEffect, useState } from 'react';
+import { AcademyView } from './components/academy/AcademyView';
+import { AtelierHome } from './components/home/AtelierHome';
+import { MobileNav } from './components/layout/MobileNav';
+import { Sidebar } from './components/layout/Sidebar';
+import { LibraryView } from './components/library/LibraryView';
+import {
+  MobileAppModal,
+  type BeforeInstallPromptEvent,
+} from './components/mobile/MobileAppModal';
+import { BookReaderModal } from './components/reader/BookReaderModal';
+import {
+  PrintBookView,
+  type PrintLayoutMode,
+} from './components/reader/PrintBookView';
+import { SettingsModal } from './components/settings/SettingsModal';
+import { InstantStudioView } from './components/studio/InstantStudioView';
+import { WorkshopView } from './components/workshop/WorkshopView';
+import { WorldBibleView } from './components/world/WorldBibleView';
+import { useAtelierStore } from './store/useAtelierStore';
+import type { NavTab, StoryBook, StudioSeedDraft, ThemeId } from './types';
+
+const THEME_COLORS: Record<ThemeId, string> = {
+  paper: '#FAF6EE',
+  blossom: '#FDF6F7',
+  moonlight: '#161925',
+};
+
+const THEME_ORDER: ThemeId[] = ['paper', 'blossom', 'moonlight'];
+
+function resolveInitialTab(): NavTab {
+  if (typeof window === 'undefined') return 'home';
+  const param = new URLSearchParams(window.location.search).get('tab');
+  if (
+    param === 'home' ||
+    param === 'academy' ||
+    param === 'studio' ||
+    param === 'workshop' ||
+    param === 'world' ||
+    param === 'library'
+  ) {
+    return param;
+  }
+  return 'home';
+}
+
+export default function App() {
+  const store = useAtelierStore();
+
+  const [activeTab, setActiveTab] = useState<NavTab>(resolveInitialTab);
+  const [selectedWorkshopBookId, setSelectedWorkshopBookId] = useState<
+    string | null
+  >(null);
+  const [studioSeed, setStudioSeed] = useState<StudioSeedDraft | null>(null);
+  const [readerBookId, setReaderBookId] = useState<string | null>(null);
+  const [printBook, setPrintBook] = useState<StoryBook | null>(null);
+  const [printLayout, setPrintLayout] = useState<PrintLayoutMode>('spread');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [mobileModalOpen, setMobileModalOpen] = useState(false);
+  const [deferredInstallPrompt, setDeferredInstallPrompt] =
+    useState<BeforeInstallPromptEvent | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const notify = useCallback((message: string) => {
+    setToast(message);
+    window.setTimeout(() => {
+      setToast((prev) => (prev === message ? null : prev));
+    }, 3600);
+  }, []);
+
+  useEffect(() => {
+    const theme = store.settings.theme ?? 'paper';
+    document.documentElement.dataset.theme = theme;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', THEME_COLORS[theme]);
+    }
+  }, [store.settings.theme]);
+
+  const handleCycleTheme = useCallback(() => {
+    const idx = THEME_ORDER.indexOf(store.settings.theme ?? 'paper');
+    const next = THEME_ORDER[(idx + 1) % THEME_ORDER.length];
+    store.updateSettings({ theme: next });
+    const label =
+      next === 'blossom'
+        ? '봄꽃 파스텔'
+        : next === 'moonlight'
+        ? '달빛 다크 서재'
+        : '따뜻한 종이 서재';
+    notify(`${label} 테마로 바꿨어요.`);
+  }, [notify, store]);
+
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setDeferredInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+    };
+  }, []);
+
+  const handlePromptInstall = useCallback(async () => {
+    if (!deferredInstallPrompt) return;
+    await deferredInstallPrompt.prompt();
+    const result = await deferredInstallPrompt.userChoice;
+    if (result.outcome === 'accepted') {
+      notify('별숲 아틀리에 앱이 홈 화면에 설치되었어요!');
+      setDeferredInstallPrompt(null);
+    }
+  }, [deferredInstallPrompt, notify]);
+
+  const readerBook =
+    store.books.find((b) => b.id === readerBookId) ?? null;
+
+  const handleOpenBook = (book: StoryBook) => {
+    setReaderBookId(book.id);
+  };
+
+  const handleEditInWorkshop = (bookId: string) => {
+    setReaderBookId(null);
+    setSelectedWorkshopBookId(bookId);
+    setActiveTab('workshop');
+  };
+
+  const handleStartStudioWithSeed = (seed: StudioSeedDraft) => {
+    setStudioSeed(seed);
+    setActiveTab('studio');
+  };
+
+  const handlePreparePrint = (book: StoryBook, layout: PrintLayoutMode) => {
+    setPrintBook(book);
+    setPrintLayout(layout);
+    window.setTimeout(() => {
+      window.print();
+    }, 180);
+  };
+
+  if (!store.isLoaded) {
+    return (
+      <div className="min-h-screen paper-texture flex items-center justify-center p-6">
+        <div className="atelier-card rounded-3xl px-8 py-6 text-center space-y-2">
+          <p className="font-serif-book font-bold text-xl text-[#2F2822]">
+            별숲 아틀리에 문을 여는 중...
+          </p>
+          <p className="text-xs text-[#6B5E52]">
+            따뜻한 종이와 수채화 물감을 준비하고 있어요.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <div className="no-print min-h-screen paper-texture flex flex-col lg:flex-row">
+        <Sidebar
+          activeTab={activeTab}
+          onSelectTab={setActiveTab}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenMobileModal={() => setMobileModalOpen(true)}
+          theme={store.settings.theme}
+          onChangeTheme={(theme) => store.updateSettings({ theme })}
+          authorName={store.settings.authorName}
+          provider={store.settings.provider}
+          completedLessons={store.completedLessonCount}
+          totalLessons={store.totalLessonCount}
+          bookCount={store.books.length}
+        />
+
+        <div className="flex-1 flex flex-col min-w-0">
+          <MobileNav
+            activeTab={activeTab}
+            onSelectTab={setActiveTab}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenMobileModal={() => setMobileModalOpen(true)}
+            theme={store.settings.theme}
+            onCycleTheme={handleCycleTheme}
+            provider={store.settings.provider}
+          />
+
+          <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-7 py-6 sm:py-8 pb-28 lg:pb-10">
+            {activeTab === 'home' && (
+              <AtelierHome
+                authorName={store.settings.authorName}
+                books={store.books}
+                badges={store.badges}
+                completedLessonCount={store.completedLessonCount}
+                totalLessonCount={store.totalLessonCount}
+                characterCount={store.characters.length}
+                worldCount={store.worlds.length}
+                onNavigate={setActiveTab}
+                onStartStudioWithSeed={handleStartStudioWithSeed}
+                onOpenBook={handleOpenBook}
+                onEditBook={handleEditInWorkshop}
+              />
+            )}
+
+            {activeTab === 'academy' && (
+              <AcademyView
+                lessonProgress={store.lessonProgress}
+                settings={store.settings}
+                onSaveLessonWork={store.saveLessonWork}
+                onStartStudioWithSeed={handleStartStudioWithSeed}
+                onNotify={notify}
+              />
+            )}
+
+            {activeTab === 'studio' && (
+              <InstantStudioView
+                settings={store.settings}
+                books={store.books}
+                characters={store.characters}
+                worlds={store.worlds}
+                seedDraft={studioSeed}
+                onConsumeSeed={() => setStudioSeed(null)}
+                onSaveBook={store.upsertBook}
+                onOpenBook={handleOpenBook}
+                onOpenInWorkshop={handleEditInWorkshop}
+                onNotify={notify}
+              />
+            )}
+
+            {activeTab === 'workshop' && (
+              <WorkshopView
+                books={store.books}
+                characters={store.characters}
+                worlds={store.worlds}
+                selectedBookId={selectedWorkshopBookId}
+                settings={store.settings}
+                onSelectBookId={setSelectedWorkshopBookId}
+                onSaveBook={store.upsertBook}
+                onOpenBook={handleOpenBook}
+                onNotify={notify}
+              />
+            )}
+
+            {activeTab === 'world' && (
+              <WorldBibleView
+                characters={store.characters}
+                worlds={store.worlds}
+                settings={store.settings}
+                onSaveCharacter={store.upsertCharacter}
+                onDeleteCharacter={store.removeCharacter}
+                onSaveWorld={store.upsertWorld}
+                onDeleteWorld={store.removeWorld}
+                onStartStudioWithSeed={handleStartStudioWithSeed}
+                onNotify={notify}
+              />
+            )}
+
+            {activeTab === 'library' && (
+              <LibraryView
+                books={store.books}
+                onOpenBook={handleOpenBook}
+                onEditBook={handleEditInWorkshop}
+                onDuplicateBook={store.duplicateBook}
+                onDeleteBook={store.removeBook}
+                onStartStudioWithSeed={handleStartStudioWithSeed}
+                onOpenSettings={() => setSettingsOpen(true)}
+                onNotify={notify}
+              />
+            )}
+          </main>
+        </div>
+
+        {/* 그림책 뷰어 & 동화구연 모달 */}
+        {readerBook && (
+          <BookReaderModal
+            book={readerBook}
+            initialRate={store.settings.ttsRate}
+            initialPreset={store.settings.ttsVoicePreset}
+            onClose={() => setReaderBookId(null)}
+            onEditInWorkshop={handleEditInWorkshop}
+            onPreparePrint={(layout) => handlePreparePrint(readerBook, layout)}
+          />
+        )}
+
+        {/* 설정 모달 */}
+        {settingsOpen && (
+          <SettingsModal
+            settings={store.settings}
+            onUpdateSettings={store.updateSettings}
+            onExportBackup={store.exportBackup}
+            onImportBackup={store.importBackup}
+            onResetSamples={store.resetSampleData}
+            onClose={() => setSettingsOpen(false)}
+            onNotify={notify}
+          />
+        )}
+
+        {/* 스마트폰 앱 설치 & QR 모달 */}
+        {mobileModalOpen && (
+          <MobileAppModal
+            deferredPrompt={deferredInstallPrompt}
+            onPromptInstall={handlePromptInstall}
+            onClose={() => setMobileModalOpen(false)}
+            onNotify={notify}
+          />
+        )}
+
+        {/* 토스트 알림 */}
+        {toast && (
+          <div
+            role="status"
+            className="fixed bottom-24 lg:bottom-6 right-4 sm:right-6 z-50 max-w-sm rounded-2xl bg-[#2F2822] text-[#FFFDF9] px-4 py-3 text-xs sm:text-sm font-medium shadow-xl border border-[#4D4238]"
+          >
+            {toast}
+          </div>
+        )}
+      </div>
+
+      {/* 인쇄용 PDF 동화책 전용 루트 */}
+      <PrintBookView book={printBook} layoutMode={printLayout} />
+    </>
+  );
+}

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">별숲 아틀리에</string>
+    <string name="title_activity_main">별숲 아틀리에</string>
+    <string name="package_name">kr.byeolsup.atelier</string>
+    <string name="custom_url_scheme">kr.byeolsup.atelier</string>
+</resources>

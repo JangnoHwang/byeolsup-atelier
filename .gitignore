@@ -1,0 +1,28 @@
+# Dependencies & build output
+node_modules/
+dist/
+*.tsbuildinfo
+*.local
+.env
+.env.*
+
+# Logs & OS files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Capacitor Android build & IDE caches (keep android/ source & res!)
+android/.gradle/
+android/build/
+android/app/build/
+android/captures/
+android/.idea/
+android/local.properties
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+android/app/src/main/res/xml/config.xml
+*.iml
+
+# Vercel
+.vercel/
