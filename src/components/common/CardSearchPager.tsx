@@ -23,9 +23,18 @@ interface CardSearchBarProps {
   placeholder: string;
   quickTags?: string[];
   accent?: string;
+  /** 빠른 낱말을 한 줄로 두고 옆으로 밀어 보기 (좁은 칸용) */
+  compact?: boolean;
 }
 
-export function CardSearchBar({ value, onChange, placeholder, quickTags = [], accent = '#D97757' }: CardSearchBarProps) {
+export function CardSearchBar({
+  value,
+  onChange,
+  placeholder,
+  quickTags = [],
+  accent = '#D97757',
+  compact = false,
+}: CardSearchBarProps) {
   return (
     <div className="space-y-2">
       <div className="relative">
@@ -50,7 +59,7 @@ export function CardSearchBar({ value, onChange, placeholder, quickTags = [], ac
         )}
       </div>
       {quickTags.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
+        <div className={compact ? 'flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1' : 'flex flex-wrap gap-1.5'}>
           {quickTags.map((t) => {
             const active = value.trim() === t;
             return (
@@ -58,7 +67,7 @@ export function CardSearchBar({ value, onChange, placeholder, quickTags = [], ac
                 key={t}
                 type="button"
                 onClick={() => onChange(active ? '' : t)}
-                className="min-h-8 px-2.5 rounded-full text-[11px] font-semibold border cursor-pointer"
+                className="min-h-8 px-2.5 rounded-full text-[11px] font-semibold border cursor-pointer shrink-0 whitespace-nowrap"
                 style={
                   active
                     ? { backgroundColor: accent, borderColor: accent, color: '#FFFFFF' }

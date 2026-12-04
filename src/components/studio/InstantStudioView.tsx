@@ -40,11 +40,21 @@ import type {
 } from '../../types';
 
 function charToPickerItem(c: CharacterCard): PickerItem {
-  return { id: c.id, name: c.name, sub: [c.role, c.ageOrSpecies, c.desire].filter(Boolean).join(' · ') };
+  return {
+    id: c.id,
+    name: c.name,
+    sub: c.ageOrSpecies || c.role,
+    detail: [c.role, c.ageOrSpecies, c.desire].filter(Boolean).join(' · '),
+  };
 }
 
 function worldToPickerItem(w: WorldCard): PickerItem {
-  return { id: w.id, name: w.name, sub: [w.seasonOrTime, w.description].filter(Boolean).join(' · ') };
+  return {
+    id: w.id,
+    name: w.name,
+    sub: w.seasonOrTime || w.description,
+    detail: [w.seasonOrTime, w.description].filter(Boolean).join(' · '),
+  };
 }
 
 /** 최신 책에 그림 주소만 끼워 넣는다 (그 사이 고친 본문은 그대로 둔다) */

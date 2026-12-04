@@ -5,7 +5,10 @@ import { CardSearchBar, Pager, usePaged } from '../common/CardSearchPager';
 export interface PickerItem {
   id: string;
   name: string;
+  /** 한 줄에 보일 짧은 설명 */
   sub: string;
+  /** 길게 누르거나 마우스를 올렸을 때 보이는 전체 설명 */
+  detail?: string;
 }
 
 interface PagedCardPickerProps<T> {
@@ -59,8 +62,15 @@ export function PagedCardPicker<T>({
           ))}
         </div>
       )}
-      <CardSearchBar value={query} onChange={setQuery} placeholder={placeholder} quickTags={quickTags} accent={accent} />
-      <ul className="space-y-1.5">
+      <CardSearchBar
+        value={query}
+        onChange={setQuery}
+        placeholder={placeholder}
+        quickTags={quickTags}
+        accent={accent}
+        compact
+      />
+      <ul className="space-y-1">
         {paged.pageItems.map((raw) => {
           const it = toItem(raw);
           const on = selectedIds.includes(it.id);
@@ -70,18 +80,19 @@ export function PagedCardPicker<T>({
                 type="button"
                 onClick={() => onToggle(it.id)}
                 aria-pressed={on}
-                className="w-full text-left flex items-start gap-2.5 rounded-xl border px-3 py-2 cursor-pointer bg-[#FFFDF9]"
+                title={it.detail || it.sub}
+                className="w-full text-left flex items-center gap-2 rounded-xl border px-2.5 min-h-10 cursor-pointer bg-[#FFFDF9]"
                 style={{ borderColor: on ? accent : '#E8DFD1' }}
               >
                 <span
-                  className="mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0"
+                  className="w-5 h-5 rounded-md border flex items-center justify-center shrink-0"
                   style={on ? { backgroundColor: accent, borderColor: accent } : { borderColor: '#D9CCBB' }}
                 >
                   {on && <Check className="w-3.5 h-3.5 text-white" />}
                 </span>
-                <span className="min-w-0">
-                  <span className="block text-xs font-bold text-[#2F2822]">{it.name}</span>
-                  <span className="block text-[11px] text-[#6B5E52] line-clamp-1">{it.sub}</span>
+                <span className="min-w-0 flex-1 flex items-baseline gap-1.5">
+                  <span className="text-xs font-bold text-[#2F2822] shrink-0 max-w-full truncate">{it.name}</span>
+                  <span className="text-[11px] text-[#8B7B6B] truncate min-w-0">{it.sub}</span>
                 </span>
               </button>
             </li>
