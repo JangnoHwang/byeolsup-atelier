@@ -338,7 +338,7 @@ export function normalizeBook(raw: unknown): StoryBook | null {
   };
 }
 
-function normalizeCharacter(raw: unknown): CharacterCard | null {
+export function normalizeCharacter(raw: unknown): CharacterCard | null {
   if (!raw || typeof raw !== 'object') return null;
   const c = raw as Record<string, unknown>;
   if (typeof c.id !== 'string' || typeof c.name !== 'string') return null;
@@ -358,7 +358,7 @@ function normalizeCharacter(raw: unknown): CharacterCard | null {
   };
 }
 
-function normalizeWorld(raw: unknown): WorldCard | null {
+export function normalizeWorld(raw: unknown): WorldCard | null {
   if (!raw || typeof raw !== 'object') return null;
   const w = raw as Record<string, unknown>;
   if (typeof w.id !== 'string' || typeof w.name !== 'string') return null;
@@ -377,7 +377,7 @@ function normalizeWorld(raw: unknown): WorldCard | null {
   };
 }
 
-function normalizeLessonProgress(raw: unknown): LessonProgress | null {
+export function normalizeLessonProgress(raw: unknown): LessonProgress | null {
   if (!raw || typeof raw !== 'object') return null;
   const l = raw as Record<string, unknown>;
   if (typeof l.lessonId !== 'string' || !l.lessonId) return null;

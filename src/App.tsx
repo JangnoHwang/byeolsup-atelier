@@ -20,6 +20,7 @@ import { InstantStudioView } from './components/studio/InstantStudioView';
 import { WorkshopView } from './components/workshop/WorkshopView';
 import { WorldBibleView } from './components/world/WorldBibleView';
 import { useAtelierStore } from './store/useAtelierStore';
+import { useCloudSync } from './store/useCloudSync';
 import { withCatalogCharacters, withCatalogWorlds } from './data/cardCatalog';
 import { isNativeApp } from './services/fileExport';
 import { NATIVE_PRINT_HINT, PRINT_FAILED_MESSAGE, printCurrentPage } from './services/printService';
@@ -61,6 +62,8 @@ export default function App() {
   }, []);
 
   const store = useAtelierStore({ onStorageError: notify });
+  // 서버 저장 (PC·휴대폰 같이 보기) — 켜져 있을 때만 맞춘다
+  const cloud = useCloudSync(store, notify);
   // 내 카드 + 기본 도감 카드 (스튜디오·공방에서 함께 고르고 찾는다)
   const allCharacters = useMemo(() => withCatalogCharacters(store.characters), [store.characters]);
   const allWorlds = useMemo(() => withCatalogWorlds(store.worlds), [store.worlds]);
@@ -353,6 +356,7 @@ export default function App() {
             onResetSamples={store.resetSampleData}
             onClose={() => setSettingsOpen(false)}
             onNotify={notify}
+            cloud={cloud}
           />
         )}
 

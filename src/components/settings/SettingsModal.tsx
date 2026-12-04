@@ -23,6 +23,8 @@ import {
 } from '../../services/aiService';
 import { copyText, isNativeApp, stripEmbeddedImages } from '../../services/fileExport';
 import type { AIProviderMode, AgeGroup, ArtStyleId, AuthorSettings, ThemeId } from '../../types';
+import type { CloudSyncState } from '../../store/useCloudSync';
+import { CloudSyncPanel } from './CloudSyncPanel';
 
 interface SettingsModalProps {
   settings: AuthorSettings;
@@ -32,6 +34,8 @@ interface SettingsModalProps {
   onResetSamples: () => Promise<void>;
   onClose: () => void;
   onNotify: (message: string) => void;
+  /** 서버 저장 (PC·휴대폰 같이 보기) */
+  cloud?: CloudSyncState;
 }
 
 interface ModelOption {
@@ -81,6 +85,7 @@ export function SettingsModal({
   onResetSamples,
   onClose,
   onNotify,
+  cloud,
 }: SettingsModalProps) {
   const [showGeminiKey, setShowGeminiKey] = useState(false);
   const [showFamilyPin, setShowFamilyPin] = useState(false);
@@ -807,6 +812,14 @@ export function SettingsModal({
             )}
           </section>
 
+          {cloud && (
+            <CloudSyncPanel
+              cloud={cloud}
+              familyPin={settings.familyPin}
+              onChangePin={(pin) => onUpdateSettings({ familyPin: pin })}
+            />
+          )}
+
           {/* 데이터 백업 & 복원 */}
           <section className="rounded-2xl border border-[#E8DFD1] p-4 space-y-3">
             <h4 className="text-sm font-bold text-[#2F2822]">작품 백업 및 복원</h4>
@@ -883,6 +896,11 @@ export function SettingsModal({
                 <span>처음 상태로 되돌리기</span>
               </button>
             </div>
+            {cloud?.enabled && (
+              <p className="text-xs text-[#9A6B4F]">
+                서버 저장이 켜져 있으면, 「처음 상태로 되돌리기」나 백업 불러오기를 해도 서버에 있는 작품은 지워지지 않고 다음에 맞출 때 이 기기로 다시 내려와요.
+              </p>
+            )}
             {pasteOpen && (
               <div className="space-y-2">
                 <textarea

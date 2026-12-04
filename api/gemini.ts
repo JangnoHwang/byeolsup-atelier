@@ -84,7 +84,7 @@ function setCorsHeaders(req: IncomingReq, res: OutgoingRes): void {
 function getClientIp(req: IncomingReq): string {
   const forwarded = getHeader(req, 'x-forwarded-for');
   const first = forwarded.split(',')[0]?.trim();
-  return first || req.socket?.remoteAddress || 'unknown';
+  return (first || req.socket?.remoteAddress || 'unknown').slice(0, 64);
 }
 
 function pinMatches(provided: string, expected: string): boolean {
@@ -94,7 +94,53 @@ function pinMatches(provided: string, expected: string): boolean {
   return timingSafeEqual(a, b);
 }
 
-function isLockedOut(ip: string, now: number): boolean {
+// --- 틀린 횟수를 서버 저장소(Upstash Redis)에 함께 센다 (api/sync.ts 와 같은 키) ---
+// 저장소가 연결돼 있으면 서버 인스턴스가 여러 개여도, AI 주소·저장 주소 어느 쪽으로 맞혀 보든 같이 센다.
+// 연결돼 있지 않으면 예전처럼 이 서버 메모리로만 센다.
+const GLOBAL_FAIL_LIMIT = 60;
+const FAIL_WINDOW_SEC = FAIL_WINDOW_MS / 1000;
+
+function findRedisConfig(): { url: string; token: string } | null {
+  const env = process.env;
+  const pairs: [string, string][] = [
+    ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN'],
+    ['KV_REST_API_URL', 'KV_REST_API_TOKEN'],
+  ];
+  for (const name of Object.keys(env)) {
+    if (name.endsWith('_KV_REST_API_URL')) pairs.push([name, name.replace(/_URL$/, '_TOKEN')]);
+  }
+  for (const [urlName, tokenName] of pairs) {
+    const url = (env[urlName] ?? '').trim().replace(/\/+$/, '');
+    const token = (env[tokenName] ?? '').trim();
+    if (url.startsWith('https://') && token) return { url, token };
+  }
+  return null;
+}
+
+async function redisPipeline(commands: (string | number)[][]): Promise<unknown[] | null> {
+  const cfg = findRedisConfig();
+  if (!cfg) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5_000);
+  try {
+    const response = await fetch(`${cfg.url}/pipeline`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${cfg.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(commands.map((cmd) => cmd.map(String))),
+      signal: controller.signal,
+    });
+    if (!response.ok) return null;
+    const data = (await response.json()) as { result?: unknown; error?: string }[];
+    if (!Array.isArray(data) || data.some((d) => d && d.error)) return null;
+    return data.map((d) => d?.result ?? null);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function memoryLockedOut(ip: string, now: number): boolean {
   const entry = pinFailures.get(ip);
   if (!entry) return false;
   if (now - entry.firstAt > FAIL_WINDOW_MS) {
@@ -104,7 +150,17 @@ function isLockedOut(ip: string, now: number): boolean {
   return entry.count >= FAIL_LIMIT;
 }
 
-function recordFailure(ip: string, now: number): void {
+/** 막혔는지, 그리고 저장소에 이 주소의 틀린 기록이 있는지 */
+async function checkLockout(ip: string, now: number): Promise<{ locked: boolean; storedFailures: boolean }> {
+  if (memoryLockedOut(ip, now)) return { locked: true, storedFailures: true };
+  const result = await redisPipeline([['MGET', `bs1:fail:${ip}`, 'bs1:failall']]);
+  const values = result && Array.isArray(result[0]) ? (result[0] as unknown[]) : [];
+  const ipCount = Number(values[0] ?? 0) || 0;
+  const allCount = Number(values[1] ?? 0) || 0;
+  return { locked: ipCount >= FAIL_LIMIT || allCount >= GLOBAL_FAIL_LIMIT, storedFailures: ipCount > 0 };
+}
+
+async function recordFailure(ip: string, now: number): Promise<void> {
   const entry = pinFailures.get(ip);
   if (!entry || now - entry.firstAt > FAIL_WINDOW_MS) {
     pinFailures.set(ip, { count: 1, firstAt: now });
@@ -117,6 +173,17 @@ function recordFailure(ip: string, now: number): void {
       if (now - val.firstAt > FAIL_WINDOW_MS) pinFailures.delete(key);
     }
   }
+  await redisPipeline([
+    ['SET', `bs1:fail:${ip}`, 0, 'EX', FAIL_WINDOW_SEC, 'NX'],
+    ['INCR', `bs1:fail:${ip}`],
+    ['SET', 'bs1:failall', 0, 'EX', FAIL_WINDOW_SEC, 'NX'],
+    ['INCR', 'bs1:failall'],
+  ]);
+}
+
+async function clearFailures(ip: string, storedFailures: boolean): Promise<void> {
+  pinFailures.delete(ip);
+  if (storedFailures) await redisPipeline([['DEL', `bs1:fail:${ip}`]]);
 }
 
 function sleep(ms: number): Promise<void> {
@@ -190,7 +257,8 @@ export default async function handler(req: IncomingReq, res: OutgoingRes): Promi
 
   const ip = getClientIp(req);
   const now = Date.now();
-  if (isLockedOut(ip, now)) {
+  const lockout = await checkLockout(ip, now);
+  if (lockout.locked) {
     res.status(429).json({
       error: {
         code: 'TOO_MANY_PIN_FAILURES',
@@ -202,7 +270,7 @@ export default async function handler(req: IncomingReq, res: OutgoingRes): Promi
 
   const providedPin = getHeader(req, 'x-family-pin');
   if (!providedPin || !pinMatches(providedPin, familyPin)) {
-    recordFailure(ip, now);
+    await recordFailure(ip, now);
     await sleep(FAIL_DELAY_MS);
     res.status(401).json({
       error: {
@@ -212,7 +280,7 @@ export default async function handler(req: IncomingReq, res: OutgoingRes): Promi
     });
     return;
   }
-  pinFailures.delete(ip);
+  await clearFailures(ip, lockout.storedFailures);
 
   const contentLength = Number(getHeader(req, 'content-length') || '0');
   if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {

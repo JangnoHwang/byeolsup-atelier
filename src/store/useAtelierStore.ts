@@ -5,6 +5,7 @@ import {
   DEFAULT_SETTINGS,
   deleteBook as dbDeleteBook,
   deleteCharacter as dbDeleteCharacter,
+  deleteLessonProgress as dbDeleteLessonProgress,
   deleteWorld as dbDeleteWorld,
   exportAllDataAsJson,
   loadAtelierCollections,
@@ -32,6 +33,7 @@ import {
   saveSubmissions,
   WEEKLY_GOAL_DAYS,
 } from '../services/extraStorage';
+import { emitRemoteBook, forgetSyncHistory, type RemoteOp, type SyncSnapshot } from '../services/cloudSync';
 import type {
   AtelierState,
   AuthorBadge,
@@ -61,6 +63,10 @@ export function useAtelierStore(options: AtelierStoreOptions = {}) {
   const [extras, setExtras] = useState<WritingExtras>(() => loadExtras());
   const [isLoaded, setIsLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+
+  // 서버 맞추기가 '지금 이 기기 값'을 보도록 늘 최신 값을 담아 둔다
+  const latestRef = useRef<SyncSnapshot>({ books, characters, worlds, lessonProgress, extras });
+  latestRef.current = { books, characters, worlds, lessonProgress, extras };
 
   const onStorageErrorRef = useRef(options.onStorageError);
   onStorageErrorRef.current = options.onStorageError;
@@ -381,6 +387,8 @@ export function useAtelierStore(options: AtelierStoreOptions = {}) {
     setCharacters(parsed.characters);
     setWorlds(parsed.worlds);
     setLessonProgress(parsed.lessonProgress);
+    // 기기 내용을 통째로 바꿨다 → 서버의 다른 글을 지우지 않도록 '처음 맞추는 기기'처럼
+    forgetSyncHistory();
     // 예전 백업에는 쓰기 기록이 없다 → 그때는 이 기기 기록을 그대로 둔다
     if (parsed.extras) {
       const imported = parsed.extras;
@@ -411,7 +419,101 @@ export function useAtelierStore(options: AtelierStoreOptions = {}) {
     setWorlds(SAMPLE_WORLDS);
     setLessonProgress({});
     setLoadError(null);
+    forgetSyncHistory();
   }, [reportWriteError]);
+
+  const getSyncSnapshot = useCallback((): SyncSnapshot => latestRef.current, []);
+
+  /**
+   * 서버에서 받은 변경을 이 기기에 쓴다.
+   * - 계획할 때 본 값(expected)과 지금 값이 다르면 그사이 고친 것이므로 건너뛴다 (다음 맞추기에서 합친다).
+   * - updatedAt 을 바꾸지 않고 받은 그대로 저장한다 (안 그러면 두 기기가 서로 계속 올리게 된다).
+   */
+  const applyRemote = useCallback(
+    async (ops: RemoteOp[]): Promise<Set<string>> => {
+      const applied = new Set<string>();
+      for (const op of ops) {
+        const cur = latestRef.current;
+        try {
+          if (op.kind === 'book') {
+            if (cur.books.find((b) => b.id === op.id) !== op.expected) continue;
+            if (op.value === null) {
+              await dbDeleteBook(op.id);
+              setBooks((prev) => prev.filter((b) => b.id !== op.id));
+            } else {
+              const book = op.value as StoryBook;
+              await dbSaveBook(book);
+              setBooks((prev) =>
+                prev.some((b) => b.id === op.id)
+                  ? prev.map((b) => (b.id === op.id ? book : b))
+                  : [book, ...prev]
+              );
+              // 집필실에 이 책이 열려 있으면 새 판을 알려 준다
+              emitRemoteBook(book);
+            }
+          } else if (op.kind === 'char') {
+            if (cur.characters.find((c) => c.id === op.id) !== op.expected) continue;
+            if (op.value === null) {
+              await dbDeleteCharacter(op.id);
+              setCharacters((prev) => prev.filter((c) => c.id !== op.id));
+            } else {
+              const card = op.value as CharacterCard;
+              await dbSaveCharacter(card);
+              setCharacters((prev) =>
+                prev.some((c) => c.id === op.id)
+                  ? prev.map((c) => (c.id === op.id ? card : c))
+                  : [card, ...prev]
+              );
+            }
+          } else if (op.kind === 'world') {
+            if (cur.worlds.find((w) => w.id === op.id) !== op.expected) continue;
+            if (op.value === null) {
+              await dbDeleteWorld(op.id);
+              setWorlds((prev) => prev.filter((w) => w.id !== op.id));
+            } else {
+              const world = op.value as WorldCard;
+              await dbSaveWorld(world);
+              setWorlds((prev) =>
+                prev.some((w) => w.id === op.id)
+                  ? prev.map((w) => (w.id === op.id ? world : w))
+                  : [world, ...prev]
+              );
+            }
+          } else if (op.kind === 'lesson') {
+            if (cur.lessonProgress[op.id] !== op.expected) continue;
+            if (op.value === null) {
+              await dbDeleteLessonProgress(op.id);
+              setLessonProgress((prev) => {
+                const next = { ...prev };
+                delete next[op.id];
+                return next;
+              });
+            } else {
+              const progress = op.value as LessonProgress;
+              await dbSaveLessonProgress(progress);
+              setLessonProgress((prev) => ({ ...prev, [op.id]: progress }));
+            }
+          } else if (op.kind === 'extra') {
+            const name = op.id as keyof WritingExtras;
+            if (!(name in cur.extras) || cur.extras[name] !== op.expected || op.value === null) continue;
+            if (name === 'lessonNotes') saveLessonNotes(op.value as WritingExtras['lessonNotes']);
+            else if (name === 'graduation') saveGraduation(op.value as GraduationNote);
+            else if (name === 'daily') saveDaily(op.value as DailyEntry[]);
+            else if (name === 'submissions') saveSubmissions(op.value as SubmissionRecord[]);
+            else continue;
+            setExtras((prev) => ({ ...prev, [name]: op.value }));
+          } else {
+            continue;
+          }
+          applied.add(op.key);
+        } catch (error) {
+          reportWriteError(error);
+        }
+      }
+      return applied;
+    },
+    [reportWriteError]
+  );
 
   const completedLessonCount = useMemo(
     () => Object.values(lessonProgress).filter((p) => p.completed).length,
@@ -530,5 +632,7 @@ export function useAtelierStore(options: AtelierStoreOptions = {}) {
     exportBackup,
     importBackup,
     resetSampleData,
+    getSyncSnapshot,
+    applyRemote,
   };
 }

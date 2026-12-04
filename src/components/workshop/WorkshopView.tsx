@@ -41,6 +41,7 @@ import { BookTransferModal } from '../library/BookTransferModal';
 import { SubmissionExportModal } from './SubmissionExportModal';
 import { VersionsModal } from './VersionsModal';
 import { analyzeStoryRhythm, countManuscriptPaper } from '../../services/rhythmAnalyzer';
+import { keepOtherVersion, subscribeRemoteBooks } from '../../services/cloudSync';
 import {
   isSpeechSupported,
   speakSegments,
@@ -183,6 +184,28 @@ export function WorkshopView({
       flushPendingSave();
     };
   }, []);
+
+  // 서버 저장: 다른 기기에서 고친 새 판이 이 책으로 들어오면
+  // - 여기서 고치는 중이 아니면 → 새 판으로 바꿔 보여 준다 (옛 원고로 덮어쓰지 않게)
+  // - 고치는 중이면 → 내 글은 그대로 두고, 받은 글을 '다른 기기에서 고친 판'으로 판본에 남긴다
+  useEffect(
+    () =>
+      subscribeRemoteBooks((remote) => {
+        const current = workingRef.current;
+        if (!current || current.id !== remote.id) return;
+        if (current === savedSnapshotRef.current) {
+          savedSnapshotRef.current = remote;
+          workingRef.current = remote;
+          setWorkingBook(remote);
+          setPageIdx((idx) => Math.min(idx, Math.max(0, remote.pages.length - 1)));
+        } else {
+          const merged = keepOtherVersion(current, remote);
+          workingRef.current = merged;
+          setWorkingBook(merged);
+        }
+      }),
+    []
+  );
 
   /**
    * 원고를 저장한다. 저장하는 동안 더 고친 내용이 있으면 그 내용은 그대로 두고
