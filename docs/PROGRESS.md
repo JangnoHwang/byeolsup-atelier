@@ -136,6 +136,11 @@
 - @capacitor/filesystem·share 설치는 자동 승인 검사에 막혀 하지 못했다. 그림까지 담는 앱 백업이 필요하면 사용자 허락을 받아 설치한다.
 - 예전 1.0 앱에는 이 기능이 없다. 그 안에만 있는 글은 손으로 복사하거나, USB로 PC에 연결해 꺼내야 한다.
 
+## 2026-12-05 — APK 고정 내려받기 주소 (커밋 527c41c, 빌드 14번 성공)
+- 빌드할 때마다 GitHub Releases에 `apk-<빌드 번호>` 릴리스로 APK를 올린다. 로그인 없이 받는다.
+  - 주소: https://github.com/JangnoHwang/byeolsup-atelier/releases/latest/download/byeolsup-atelier.apk
+- 앱의 '스마트폰 앱 설치' 창 → '안드로이드 앱' 탭에 내려받기 단추가 있다.
+
 ## 다음 세션 시작점 (2026-12-05 기준)
 - GitHub push는 사용자에게 먼저 묻는다(push하면 Vercel 배포와 APK 빌드가 자동으로 돈다).
 - 남은 후보
