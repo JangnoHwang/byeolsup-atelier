@@ -5,6 +5,7 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  RefreshCw,
   RotateCcw,
   Sparkles,
   Upload,
@@ -12,7 +13,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import { AGE_GROUP_META, ART_STYLE_PRESETS } from '../../data/artStyles';
-import { testApiConnection } from '../../services/aiService';
+import {
+  testApiConnection,
+  type DiscoveredGeminiModels,
+} from '../../services/aiService';
 import type { AIProviderMode, AgeGroup, ArtStyleId, AuthorSettings, ThemeId } from '../../types';
 
 interface SettingsModalProps {
@@ -25,15 +29,45 @@ interface SettingsModalProps {
   onNotify: (message: string) => void;
 }
 
-const GEMINI_TEXT_MODELS = [
-  'gemini-2.5-flash',
-  'gemini-2.5-pro',
-  'gemini-2.0-flash',
+interface ModelOption {
+  id: string;
+  label: string;
+}
+
+const GEMINI_FREE_TEXT_MODELS: ModelOption[] = [
+  { id: 'gemini-2.5-flash', label: 'gemini-2.5-flash (무료 추천 · 빠름)' },
+  { id: 'gemini-2.5-flash-lite', label: 'gemini-2.5-flash-lite (초고속 경량)' },
+  { id: 'gemini-2.0-flash', label: 'gemini-2.0-flash (안정 구버전)' },
 ];
-const GEMINI_IMAGE_MODELS = [
-  'gemini-2.5-flash-image',
-  'imagen-3.0-generate-002',
+
+const GEMINI_PAID_TEXT_MODELS: ModelOption[] = [
+  { id: 'gemini-2.5-pro', label: 'gemini-2.5-pro (유료 추천 · 최고 문학 품질)' },
+  { id: 'gemini-3-pro-preview', label: 'gemini-3-pro-preview (유료 최신 Pro)' },
+  { id: 'gemini-3-flash-preview', label: 'gemini-3-flash-preview (최신 세대)' },
 ];
+
+const GEMINI_FREE_IMAGE_MODELS: ModelOption[] = [
+  { id: 'gemini-2.5-flash-image', label: 'gemini-2.5-flash-image (기본 삽화 추천)' },
+  { id: 'imagen-3.0-generate-002', label: 'imagen-3.0-generate-002 (안정형)' },
+];
+
+const GEMINI_PAID_IMAGE_MODELS: ModelOption[] = [
+  { id: 'imagen-4.0-generate-001', label: 'imagen-4.0-generate-001 (유료 추천 · 고화질)' },
+  { id: 'imagen-4.0-ultra-generate-001', label: 'imagen-4.0-ultra-generate-001 (유료 최고화질)' },
+  { id: 'imagen-4.0-fast-generate-001', label: 'imagen-4.0-fast-generate-001 (유료 고속)' },
+  { id: 'gemini-3-pro-image-preview', label: 'gemini-3-pro-image-preview (유료 네이티브 Pro)' },
+];
+
+const ALL_PRESET_GEMINI_TEXT = new Set([
+  ...GEMINI_FREE_TEXT_MODELS.map((m) => m.id),
+  ...GEMINI_PAID_TEXT_MODELS.map((m) => m.id),
+]);
+
+const ALL_PRESET_GEMINI_IMAGE = new Set([
+  ...GEMINI_FREE_IMAGE_MODELS.map((m) => m.id),
+  ...GEMINI_PAID_IMAGE_MODELS.map((m) => m.id),
+]);
+
 const OPENAI_TEXT_MODELS = ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini'];
 const OPENAI_IMAGE_MODELS = ['gpt-image-1', 'dall-e-3'];
 
@@ -54,6 +88,10 @@ export function SettingsModal({
     ok: boolean;
     message: string;
   } | null>(null);
+  const [discoveredGemini, setDiscoveredGemini] =
+    useState<DiscoveredGeminiModels | null>(null);
+  const [customTextMode, setCustomTextMode] = useState(false);
+  const [customImageMode, setCustomImageMode] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleTest = async (provider: 'gemini' | 'openai') => {
@@ -61,7 +99,10 @@ export function SettingsModal({
     setTestingProvider(provider);
     setTestResult(null);
     const res = await testApiConnection(provider, key);
-    setTestResult({ provider, ...res });
+    setTestResult({ provider, ok: res.ok, message: res.message });
+    if (provider === 'gemini' && res.ok && res.discoveredModels) {
+      setDiscoveredGemini(res.discoveredModels);
+    }
     setTestingProvider(null);
   };
 
@@ -322,35 +363,168 @@ export function SettingsModal({
               </button>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label className="space-y-1">
-                <span className="text-xs text-[#6B5E52]">텍스트(스토리·코칭) 모델</span>
-                <input
-                  list="gemini-text-models"
-                  value={settings.geminiTextModel}
-                  onChange={(e) => onUpdateSettings({ geminiTextModel: e.target.value })}
-                  className="w-full rounded-xl border border-[#E8DFD1] bg-[#FFFDF9] px-3 py-1.5 text-xs text-[#2F2822]"
-                />
-                <datalist id="gemini-text-models">
-                  {GEMINI_TEXT_MODELS.map((m) => (
-                    <option key={m} value={m} />
-                  ))}
-                </datalist>
-              </label>
-              <label className="space-y-1">
-                <span className="text-xs text-[#6B5E52]">삽화(이미지) 모델</span>
-                <input
-                  list="gemini-image-models"
-                  value={settings.geminiImageModel}
-                  onChange={(e) => onUpdateSettings({ geminiImageModel: e.target.value })}
-                  className="w-full rounded-xl border border-[#E8DFD1] bg-[#FFFDF9] px-3 py-1.5 text-xs text-[#2F2822]"
-                />
-                <datalist id="gemini-image-models">
-                  {GEMINI_IMAGE_MODELS.map((m) => (
-                    <option key={m} value={m} />
-                  ))}
-                </datalist>
-              </label>
+              {/* 텍스트 모델 선택 */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-[#6B5E52]">텍스트(스토리·코칭) 모델</span>
+                  {discoveredGemini && (
+                    <span className="text-[10px] text-[#44634A] font-semibold">
+                      키 모델 {discoveredGemini.textModels.length}개 반영됨
+                    </span>
+                  )}
+                </div>
+                <select
+                  value={
+                    customTextMode ||
+                    (!ALL_PRESET_GEMINI_TEXT.has(settings.geminiTextModel) &&
+                      !(discoveredGemini?.textModels ?? []).includes(
+                        settings.geminiTextModel
+                      ))
+                      ? '__custom__'
+                      : settings.geminiTextModel
+                  }
+                  onChange={(e) => {
+                    if (e.target.value === '__custom__') {
+                      setCustomTextMode(true);
+                    } else {
+                      setCustomTextMode(false);
+                      onUpdateSettings({ geminiTextModel: e.target.value });
+                    }
+                  }}
+                  className="w-full rounded-xl border border-[#E8DFD1] bg-[#FFFDF9] px-3 py-2 text-xs text-[#2F2822]"
+                >
+                  <optgroup label="무료 · 균형 추천">
+                    {GEMINI_FREE_TEXT_MODELS.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="유료 결제 · 최고급 문학 품질">
+                    {GEMINI_PAID_TEXT_MODELS.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                  {discoveredGemini &&
+                    discoveredGemini.textModels.some(
+                      (id) => !ALL_PRESET_GEMINI_TEXT.has(id)
+                    ) && (
+                      <optgroup label="내 API 키에서 불러온 추가 모델">
+                        {discoveredGemini.textModels
+                          .filter((id) => !ALL_PRESET_GEMINI_TEXT.has(id))
+                          .map((id) => (
+                            <option key={id} value={id}>
+                              {id}
+                            </option>
+                          ))}
+                      </optgroup>
+                    )}
+                  <option value="__custom__">직접 모델명 입력...</option>
+                </select>
+                {(customTextMode ||
+                  (!ALL_PRESET_GEMINI_TEXT.has(settings.geminiTextModel) &&
+                    !(discoveredGemini?.textModels ?? []).includes(
+                      settings.geminiTextModel
+                    ))) && (
+                  <input
+                    type="text"
+                    value={settings.geminiTextModel}
+                    onChange={(e) =>
+                      onUpdateSettings({ geminiTextModel: e.target.value })
+                    }
+                    placeholder="예: gemini-2.5-pro"
+                    className="w-full rounded-xl border border-[#D97757] bg-[#FFFDF9] px-3 py-1.5 text-xs text-[#2F2822]"
+                  />
+                )}
+              </div>
+
+              {/* 삽화(이미지) 모델 선택 */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-[#6B5E52]">삽화(이미지) 모델</span>
+                  <button
+                    type="button"
+                    onClick={() => void handleTest('gemini')}
+                    disabled={testingProvider === 'gemini'}
+                    className="inline-flex items-center gap-1 text-[10px] text-[#44634A] hover:underline cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    <span>내 키 모델 불러오기</span>
+                  </button>
+                </div>
+                <select
+                  value={
+                    customImageMode ||
+                    (!ALL_PRESET_GEMINI_IMAGE.has(settings.geminiImageModel) &&
+                      !(discoveredGemini?.imageModels ?? []).includes(
+                        settings.geminiImageModel
+                      ))
+                      ? '__custom__'
+                      : settings.geminiImageModel
+                  }
+                  onChange={(e) => {
+                    if (e.target.value === '__custom__') {
+                      setCustomImageMode(true);
+                    } else {
+                      setCustomImageMode(false);
+                      onUpdateSettings({ geminiImageModel: e.target.value });
+                    }
+                  }}
+                  className="w-full rounded-xl border border-[#E8DFD1] bg-[#FFFDF9] px-3 py-2 text-xs text-[#2F2822]"
+                >
+                  <optgroup label="기본 · Gemini 삽화">
+                    {GEMINI_FREE_IMAGE_MODELS.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="유료 결제 · Imagen 4 / Pro 고화질">
+                    {GEMINI_PAID_IMAGE_MODELS.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                  {discoveredGemini &&
+                    discoveredGemini.imageModels.some(
+                      (id) => !ALL_PRESET_GEMINI_IMAGE.has(id)
+                    ) && (
+                      <optgroup label="내 API 키에서 불러온 추가 이미지 모델">
+                        {discoveredGemini.imageModels
+                          .filter((id) => !ALL_PRESET_GEMINI_IMAGE.has(id))
+                          .map((id) => (
+                            <option key={id} value={id}>
+                              {id}
+                            </option>
+                          ))}
+                      </optgroup>
+                    )}
+                  <option value="__custom__">직접 모델명 입력...</option>
+                </select>
+                {(customImageMode ||
+                  (!ALL_PRESET_GEMINI_IMAGE.has(settings.geminiImageModel) &&
+                    !(discoveredGemini?.imageModels ?? []).includes(
+                      settings.geminiImageModel
+                    ))) && (
+                  <input
+                    type="text"
+                    value={settings.geminiImageModel}
+                    onChange={(e) =>
+                      onUpdateSettings({ geminiImageModel: e.target.value })
+                    }
+                    placeholder="예: imagen-4.0-generate-001"
+                    className="w-full rounded-xl border border-[#D97757] bg-[#FFFDF9] px-3 py-1.5 text-xs text-[#2F2822]"
+                  />
+                )}
+              </div>
             </div>
+            <p className="text-[11px] text-[#6B5E52] leading-relaxed">
+              유료 모델(`gemini-2.5-pro`, `imagen-4.0` 등)은 Google AI Studio에서{' '}
+              <strong>결제(Billing) 연결된 프로젝트</strong>의 API 키를 입력하면 바로 동작하며, 키 입력 후 <strong>「연결 테스트」</strong>를 누르면 내 키로 쓸 수 있는 최신 모델 목록이 자동으로 채워집니다.
+            </p>
             {testResult?.provider === 'gemini' && (
               <div
                 className={`flex items-center gap-2 text-xs px-3 py-2 rounded-xl ${

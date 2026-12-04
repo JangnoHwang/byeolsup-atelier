@@ -1,0 +1,8 @@
+android/
+.github/
+.git/
+node_modules/
+dist/
+*.bat
+*.md
+*.log

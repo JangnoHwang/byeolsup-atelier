@@ -952,7 +952,7 @@ export async function generateIllustration(params: {
 
   const candidateImageModels = buildGeminiCandidateModels(
     settings.geminiImageModel,
-    ['gemini-2.5-flash-image', 'imagen-3.0-generate-002']
+    ['gemini-2.5-flash-image', 'imagen-4.0-generate-001', 'imagen-3.0-generate-002']
   );
 
   let lastError: Error | null = null;
@@ -1237,11 +1237,84 @@ ${trimmedAnswer}`;
       );
 }
 
+export interface DiscoveredGeminiModels {
+  textModels: string[];
+  imageModels: string[];
+}
+
+interface RawGeminiModelEntry {
+  name?: string;
+  supportedGenerationMethods?: string[];
+}
+
+function classifyGeminiModels(rawModels: unknown[]): DiscoveredGeminiModels {
+  const textModels: string[] = [];
+  const imageModels: string[] = [];
+
+  for (const item of rawModels) {
+    if (!item || typeof item !== 'object') continue;
+    const entry = item as RawGeminiModelEntry;
+    const rawName = typeof entry.name === 'string' ? entry.name : '';
+    const id = rawName.replace(/^models\//, '').trim();
+    if (!id) continue;
+
+    const lower = id.toLowerCase();
+    const methods = Array.isArray(entry.supportedGenerationMethods)
+      ? entry.supportedGenerationMethods
+      : [];
+
+    if (
+      lower.includes('imagen') ||
+      lower.includes('-image') ||
+      lower.includes('image-preview') ||
+      methods.includes('predict')
+    ) {
+      if (!imageModels.includes(id)) imageModels.push(id);
+      continue;
+    }
+
+    if (
+      lower.startsWith('gemini-') &&
+      methods.includes('generateContent') &&
+      !lower.includes('embedding') &&
+      !lower.includes('tts') &&
+      !lower.includes('robotics')
+    ) {
+      if (!textModels.includes(id)) textModels.push(id);
+    }
+  }
+
+  return { textModels, imageModels };
+}
+
+export async function fetchAvailableGeminiModels(
+  apiKey: string
+): Promise<DiscoveredGeminiModels> {
+  const trimmed = apiKey.trim();
+  if (!trimmed) {
+    throw new Error('Gemini API 키를 먼저 입력해 주세요.');
+  }
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(
+      trimmed
+    )}`
+  );
+  if (!response.ok) {
+    throw new Error(`모델 목록 조회 실패 (HTTP ${response.status})`);
+  }
+  const data = (await response.json()) as { models?: unknown[] };
+  return classifyGeminiModels(Array.isArray(data.models) ? data.models : []);
+}
+
 // --- API Key Connection Test ---
 export async function testApiConnection(
   provider: 'gemini' | 'openai',
   apiKey: string
-): Promise<{ ok: boolean; message: string }> {
+): Promise<{
+  ok: boolean;
+  message: string;
+  discoveredModels?: DiscoveredGeminiModels;
+}> {
   const trimmed = apiKey.trim();
   if (!trimmed) {
     return {
@@ -1259,10 +1332,12 @@ export async function testApiConnection(
       );
       if (response.ok) {
         const data = (await response.json()) as { models?: unknown[] };
-        const count = Array.isArray(data.models) ? data.models.length : 0;
+        const rawList = Array.isArray(data.models) ? data.models : [];
+        const discoveredModels = classifyGeminiModels(rawList);
         return {
           ok: true,
-          message: `Gemini 연결 성공! (사용 가능 모델 ${count}개 확인)`,
+          message: `Gemini 연결 성공! (텍스트 ${discoveredModels.textModels.length}개 · 삽화 ${discoveredModels.imageModels.length}개 모델 확인)`,
+          discoveredModels,
         };
       }
       if (response.status === 400 || response.status === 401 || response.status === 403) {
