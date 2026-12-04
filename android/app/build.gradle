@@ -13,8 +13,9 @@ android {
     defaultConfig {
         applicationId "kr.byeolsup.atelier"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // GitHub Actions에서 만들 때마다 번호가 올라가서 덮어 설치(업데이트)가 됨
+        versionCode ((System.getenv("GITHUB_RUN_NUMBER") ?: "1") as Integer) + 1
+        versionName "1.1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -22,7 +23,20 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // 가족용 디버그 APK를 항상 같은 도장(서명)으로 만들어야 기존 앱 위에 덮어 설치된다.
+    // (GitHub 빌드 서버는 매번 새 도장을 만들기 때문에 "앱이 설치되지 않음"이 났음)
+    signingConfigs {
+        debug {
+            storeFile file('byeolsup-debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
     buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
         release {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
