@@ -16,7 +16,11 @@ import {
 } from 'lucide-react';
 import { AGE_GROUP_META, ART_STYLE_PRESETS } from '../../data/artStyles';
 import { DAILY_PROMPTS } from '../../data/expressions';
-import { generateFullStory, generateIllustration } from '../../services/aiService';
+import {
+  estimateImageWon,
+  generateFullStory,
+  generateIllustration,
+} from '../../services/aiService';
 import type {
   AgeGroup,
   ArtStyleId,
@@ -105,6 +109,32 @@ export function InstantStudioView({
   } | null>(null);
   const [loadingPageId, setLoadingPageId] = useState<string | null>(null);
   const [studioError, setStudioError] = useState<string | null>(null);
+  // 동화 글을 만든 뒤 고른 화풍으로 그림도 바로 이어서 그릴지 (이 기기에 기억)
+  const [autoIllustrate, setAutoIllustrate] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('byeolsup-auto-illustrate') !== 'off';
+    } catch {
+      return true;
+    }
+  });
+  // 그림 요금 안내 문구 (대략)
+  const wonPerImage = estimateImageWon(settings);
+  const formatWon = (won: number) => `약 ${won.toLocaleString('ko-KR')}원`;
+  const priceHint = (pages: number) =>
+    wonPerImage === null
+      ? '그림마다 요금이 들어요'
+      : `그림 1장 ${formatWon(wonPerImage)} · ${pages}쪽이면 ${formatWon(
+          Math.round((wonPerImage * pages) / 10) * 10
+        )}`;
+
+  const toggleAutoIllustrate = (next: boolean) => {
+    setAutoIllustrate(next);
+    try {
+      window.localStorage.setItem('byeolsup-auto-illustrate', next ? 'on' : 'off');
+    } catch {
+      /* 저장 못 해도 이번에는 적용 */
+    }
+  };
 
   // 삽화를 기다리는 사이 고친 내용을 잃지 않도록 항상 최신 초안을 들고 있는다
   const draftRef = useRef<StoryBook | null>(draftBook);
@@ -202,12 +232,19 @@ export function InstantStudioView({
       );
 
       const saved = await onSaveBook(generated);
+      draftRef.current = saved;
       setDraftBook(saved);
+      const willIllustrate = settings.provider !== 'demo' && autoIllustrate;
       onNotify(
         settings.provider === 'demo'
-          ? `‘${saved.title}’ 초안과 데모 삽화가 완성되어 내 서재에 저장되었어요!`
-          : `‘${saved.title}’ 동화 초안이 완성되었어요! 이제 삽화를 그려볼까요?`
+          ? `‘${saved.title}’ 초안과 체험판 그림이 완성되어 내 서재에 저장되었어요!`
+          : willIllustrate
+            ? `‘${saved.title}’ 글이 완성됐어요! 이어서 고르신 화풍으로 그림을 그리고 있어요.`
+            : `‘${saved.title}’ 글이 완성됐어요! 「고른 화풍으로 삽화 모두 그리기」를 누르면 그림을 그려요.`
       );
+      if (willIllustrate) {
+        void handleGenerateAllIllustrations(saved);
+      }
     } catch (err) {
       const msg =
         err instanceof Error
@@ -244,11 +281,12 @@ export function InstantStudioView({
     }
   };
 
-  const handleGenerateAllIllustrations = async () => {
-    if (!draftBook) return;
+  const handleGenerateAllIllustrations = async (bookArg?: StoryBook) => {
+    const startBook = bookArg ?? draftRef.current ?? draftBook;
+    if (!startBook) return;
     setStudioError(null);
-    const bookId = draftBook.id;
-    const pageIds = draftBook.pages.map((p) => p.id);
+    const bookId = startBook.id;
+    const pageIds = startBook.pages.map((p) => p.id);
     const total = pageIds.length;
     setBatchProgress({ done: 0, total });
 
@@ -636,7 +674,23 @@ export function InstantStudioView({
           </div>
         )}
 
-        <div className="flex justify-end pt-2">
+        <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
+          {settings.provider !== 'demo' && (
+            <label className="inline-flex items-center gap-2 min-h-11 text-sm text-[#2F2822] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={autoIllustrate}
+                onChange={(e) => toggleAutoIllustrate(e.target.checked)}
+                className="w-5 h-5 accent-[#B9583A]"
+              />
+              <span>
+                그림도 함께 그리기
+                <span className="block text-xs text-[#6B5E52]">
+                  {priceHint(pageCount)} (대략) · 끄면 임시 스케치만
+                </span>
+              </span>
+            </label>
+          )}
           <button
             type="button"
             onClick={handleGenerateStory}
@@ -687,7 +741,7 @@ export function InstantStudioView({
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={handleGenerateAllIllustrations}
+                onClick={() => void handleGenerateAllIllustrations()}
                 disabled={Boolean(batchProgress)}
                 className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#6E8B74] hover:bg-[#5B7660] disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
               >
@@ -728,7 +782,7 @@ export function InstantStudioView({
           {/* 캐릭터 일관성 바이블 */}
           <div className="rounded-2xl bg-[#FAF6EE] border border-[#E8DFD1] p-4 space-y-1.5">
             <label className="text-xs font-bold text-[#2F2822]">
-              캐릭터·화풍 일관성 바이블 (모든 삽화 생성 시 자동 포함되는 핵심 외형 규칙)
+              모든 그림에서 지키는 생김새·화풍 약속 (그림을 그릴 때마다 함께 보내져요)
             </label>
             <input
               type="text"
@@ -772,7 +826,7 @@ export function InstantStudioView({
                 <p>
                   위의 「고른 화풍으로 삽화 모두 그리기」를 누르면 고르신 화풍으로 AI가 쪽마다 그림을 그려요.
                   한 쪽만 바꾸려면 그 쪽의 「이 장면 다시 그리기」를 누르세요.
-                  (그림 AI는 Google에 결제를 등록한 키에서만 돼요)
+                  (그림 AI는 Google에 결제를 등록한 키에서만 돼요 · {priceHint(draftBook.pages.length)}, 대략)
                 </p>
               </div>
             )}
@@ -844,7 +898,7 @@ export function InstantStudioView({
 
                       <label className="block space-y-1">
                         <span className="text-[11px] font-bold text-[#6B5E52]">
-                          삽화 프롬프트 (수정 후 다시 그리기 가능)
+                          그림 주문 글 (고친 뒤 「이 장면 다시 그리기」)
                         </span>
                         <input
                           type="text"

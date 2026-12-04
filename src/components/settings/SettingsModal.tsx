@@ -48,13 +48,13 @@ const GEMINI_PAID_TEXT_MODELS: ModelOption[] = [
 ];
 
 const GEMINI_FREE_IMAGE_MODELS: ModelOption[] = [
-  { id: 'gemini-3.1-flash-image', label: '기본 추천 그림 (gemini-3.1-flash-image)' },
-  { id: 'gemini-3.1-flash-lite-image', label: '빠르고 싼 그림 (gemini-3.1-flash-lite-image)' },
+  { id: 'gemini-3.1-flash-image', label: '기본 추천 그림 — 장당 약 95원 (gemini-3.1-flash-image)' },
+  { id: 'gemini-3.1-flash-lite-image', label: '빠르고 싼 그림 — 장당 약 50원 (gemini-3.1-flash-lite-image)' },
 ];
 
 const GEMINI_PAID_IMAGE_MODELS: ModelOption[] = [
-  { id: 'gemini-nano-banana-2.1', label: '최신 그림 (gemini-nano-banana-2.1)' },
-  { id: 'gemini-3-pro-image', label: '고급 그림 — 비쌈 (gemini-3-pro-image)' },
+  { id: 'gemini-nano-banana-2.1', label: '최신 그림 — 장당 약 50원 (gemini-nano-banana-2.1)' },
+  { id: 'gemini-3-pro-image', label: '고급 그림 — 장당 약 190원 (gemini-3-pro-image)' },
 ];
 
 const ALL_PRESET_GEMINI_TEXT = new Set([

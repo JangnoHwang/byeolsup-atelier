@@ -112,6 +112,24 @@ function parseJsonSafely<T>(rawText: string): T {
 // 2026-12 기준 Google 공식 문서에서 살아 있는 모델 (위에서부터 차례로 시도)
 // 글: 3.8 Flash(최신 안정판) → 3.6 Flash → 3.5 Flash-Lite
 // 그림: Nano Banana 2(3.1 Flash Image) → Nano Banana 2.1 → 2 Lite → 옛 2.5(2027-03 종료 예정)
+// 그림 한 장 대략 요금(원). Google 공식 요금표 2026-12 기준, 1K(1024px) 그림, 1달러 ≈ 1,400원.
+const IMAGE_WON_PER_PICTURE: Record<string, number> = {
+  'gemini-3.1-flash-image': 95,
+  'gemini-nano-banana-2.1': 50,
+  'gemini-3.1-flash-lite-image': 50,
+  'gemini-3-pro-image': 190,
+  'gemini-2.5-flash-image': 55,
+};
+
+/** 지금 설정으로 그림 한 장에 드는 대략의 원화 요금 (모르면 null) */
+export function estimateImageWon(
+  settings: Pick<AuthorSettings, 'provider' | 'geminiImageModel'>
+): number | null {
+  if (settings.provider === 'demo') return 0;
+  if (settings.provider === 'openai') return null;
+  return IMAGE_WON_PER_PICTURE[settings.geminiImageModel.trim()] ?? null;
+}
+
 export const GEMINI_TEXT_FALLBACKS = [
   'gemini-3.8-flash',
   'gemini-3.6-flash',
