@@ -1,8 +1,10 @@
-import type { Lesson } from '../types';
+import type { Lesson, LessonStage } from '../types';
+import { LESSON_SELF_CHECKS } from './lessonChecks';
 import { STAGE5_LESSONS } from './curriculumStage5';
+import { STAGE6_LESSONS } from './curriculumStage6';
 
 export const STAGE_META: {
-  stage: 1 | 2 | 3 | 4 | 5;
+  stage: LessonStage;
   title: string;
   subtitle: string;
   badge: string;
@@ -43,9 +45,16 @@ export const STAGE_META: {
     badge: 'STAGE 05 · 등단 준비',
     color: '#5B7A99',
   },
+  {
+    stage: 6,
+    title: '작가로 서기 — 첫 책을 향해',
+    subtitle: '옛이야기를 내 목소리로 다시 쓰고, 긴 이야기를 설계하고, 편집자에게 원고를 소개해요',
+    badge: 'STAGE 06 · 작가로 서기',
+    color: '#9A6B4F',
+  },
 ];
 
-export const CURRICULUM_LESSONS: Lesson[] = [
+const BASE_LESSONS: Lesson[] = [
   {
     id: 'lesson-1',
     stage: 1,
@@ -684,4 +693,15 @@ export const CURRICULUM_LESSONS: Lesson[] = [
       '첫 문장부터 마지막 마침표까지, 작가의 따뜻한 호흡과 진심이 고스란히 담긴 아름다운 마무리입니다! 웅덩이에 뜬 무지개와 다음 날을 기약하는 미소가 독자의 가슴에 포근한 여운을 오래도록 남겨 주네요. 이제 정말 첫 동화책을 펴낼 준비가 되셨습니다!',
   },
   ...STAGE5_LESSONS,
+  ...STAGE6_LESSONS,
 ];
+
+/** 강마다 자기 점검 질문 3개를 붙인다 (강의 데이터에 없으면 lessonChecks 에서) */
+export const CURRICULUM_LESSONS: Lesson[] = BASE_LESSONS.map((lesson) => ({
+  ...lesson,
+  selfChecks: lesson.selfChecks ?? LESSON_SELF_CHECKS[lesson.id],
+}));
+
+/** 강의 수·단계 수 (화면 문구용) */
+export const LESSON_COUNT = CURRICULUM_LESSONS.length;
+export const STAGE_COUNT = STAGE_META.length;

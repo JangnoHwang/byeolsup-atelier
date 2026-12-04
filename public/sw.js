@@ -1,4 +1,4 @@
-const CACHE_NAME = 'byeolsup-atelier-v1';
+const CACHE_NAME = 'byeolsup-atelier-v2';
 
 const PRECACHE_URLS = [
   '/',
@@ -53,15 +53,17 @@ self.addEventListener('fetch', (event) => {
   }
 
   // HTML 내비게이션: 네트워크 우선, 오프라인 시 캐시된 index.html 반환
+  // (/v1/ 은 보관해 둔 이전 버전 — 새 버전 화면과 따로 캐시)
   if (req.mode === 'navigate') {
+    const shellKey = url.pathname.startsWith('/v1/') ? '/v1/index.html' : '/index.html';
     event.respondWith(
       fetch(req)
         .then((res) => {
           const clone = res.clone();
-          void caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', clone));
+          void caches.open(CACHE_NAME).then((cache) => cache.put(shellKey, clone));
           return res;
         })
-        .catch(() => caches.match('/index.html'))
+        .catch(() => caches.match(shellKey))
     );
     return;
   }

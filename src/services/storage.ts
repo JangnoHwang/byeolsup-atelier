@@ -1,9 +1,12 @@
+import { normalizeExtras } from './extraStorage';
 import type {
   AgeGroup,
   ArtStyleId,
   AtelierState,
   AuthorSettings,
+  BookVersion,
   CharacterCard,
+  SubmissionInfo,
   LessonProgress,
   StoryBook,
   StoryPage,
@@ -243,6 +246,41 @@ function normalizePage(raw: unknown, index: number): StoryPage | null {
   };
 }
 
+function normalizeSubmissionInfo(raw: unknown): SubmissionInfo | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const s = raw as Record<string, unknown>;
+  return {
+    mode: s.mode === 'publisher' ? 'publisher' : 'contest',
+    category: s.category === 'short-story' ? 'short-story' : 'picture-book',
+    realName: asString(s.realName),
+    penName: asString(s.penName),
+    contact: asString(s.contact),
+    intent: asString(s.intent),
+    synopsis: asString(s.synopsis),
+    authorBio: asString(s.authorBio),
+  };
+}
+
+function normalizeVersions(raw: unknown): BookVersion[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const list = raw
+    .filter((v): v is Record<string, unknown> => Boolean(v) && typeof v === 'object')
+    .map((v) => ({
+      id: asString(v.id) || makeId('ver'),
+      savedAt: asString(v.savedAt) || new Date().toISOString(),
+      label: asString(v.label),
+      title: asString(v.title),
+      pages: (Array.isArray(v.pages) ? v.pages : [])
+        .filter((p): p is Record<string, unknown> => Boolean(p) && typeof p === 'object')
+        .map((p, i) => ({
+          pageNumber:
+            typeof p.pageNumber === 'number' && Number.isFinite(p.pageNumber) ? p.pageNumber : i + 1,
+          text: asString(p.text),
+        })),
+    }));
+  return list.length > 0 ? list : undefined;
+}
+
 /** 빠지거나 잘못된 책 필드를 기본값으로 채운다. 책으로 볼 수 없으면 null */
 export function normalizeBook(raw: unknown): StoryBook | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -294,6 +332,9 @@ export function normalizeBook(raw: unknown): StoryBook | null {
     createdAt,
     updatedAt: asString(b.updatedAt) || createdAt,
     isSample: b.isSample === true ? true : undefined,
+    submission: normalizeSubmissionInfo(b.submission),
+    versions: normalizeVersions(b.versions),
+    outlineNote: asOptionalString(b.outlineNote),
   };
 }
 
@@ -637,6 +678,7 @@ export function exportAllDataAsJson(state: AtelierState): string {
       characters: Array.isArray(state.characters) ? state.characters : [],
       worlds: Array.isArray(state.worlds) ? state.worlds : [],
       lessonProgress: state.lessonProgress ?? {},
+      extras: state.extras ? normalizeExtras(state.extras) : undefined,
       // 비밀값(API 키·가족 PIN)은 백업 파일에 넣지 않는다
       settings: {
         ...sanitizeSettings(state.settings),
@@ -727,5 +769,7 @@ export function parseImportedJson(jsonText: string): AtelierState {
     worlds,
     lessonProgress,
     settings: sanitizeSettings(candidate.settings),
+    // 예전 백업에는 없다 → undefined 면 이 기기의 기록을 그대로 둔다
+    extras: candidate.extras ? normalizeExtras(candidate.extras) : undefined,
   };
 }

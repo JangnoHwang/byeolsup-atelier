@@ -795,6 +795,21 @@ export function SettingsModal({
               </button>
             </div>
           </section>
+
+          {/* 이전 버전 화면 (2026-12-05 보관본) */}
+          <section className="rounded-2xl border border-[#E8DFD1] p-4 space-y-2">
+            <h3 className="text-sm font-bold text-[#2F2822]">이전 버전 화면</h3>
+            <p className="text-xs text-[#6B5E52] leading-relaxed">
+              2026년 12월 5일까지 쓰던 화면을 그대로 보관해 두었어요. 두 화면을 비교해 볼 수 있어요.
+              작품·캐릭터는 같이 보이지만, 새 버전에서 더한 기록(점검표·졸업 노트·10분 쓰기·투고 기록장)은 이전 화면에 나오지 않아요.
+            </p>
+            <a
+              href="/v1/index.html"
+              className="inline-flex items-center min-h-11 px-4 rounded-xl border border-[#E8DFD1] bg-[#FFFDF9] hover:bg-[#FAF6EE] text-xs font-semibold text-[#2F2822]"
+            >
+              이전 버전 화면 열기
+            </a>
+          </section>
         </div>
 
         <div className="px-6 py-3.5 border-t border-[#EFE7DA] bg-[#FAF6EE] flex justify-end">

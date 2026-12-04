@@ -7,15 +7,15 @@ import {
   Moon,
   Settings,
   Smartphone,
-  Sparkles,
   Sun,
-  Users,
 } from 'lucide-react';
 import type { AIProviderMode, NavTab, ThemeId } from '../../types';
 
 interface MobileNavProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
+  /** 묶음 안에서 마지막으로 본 화면 (쓰기 → 집필실/스튜디오/카드집) */
+  lastTabInGroup: Record<string, NavTab>;
   onOpenSettings: () => void;
   onOpenMobileModal: () => void;
   theme: ThemeId;
@@ -23,24 +23,86 @@ interface MobileNavProps {
   provider: AIProviderMode;
 }
 
-const MOBILE_TABS: { id: NavTab; label: string; icon: typeof Home }[] = [
-  { id: 'home', label: '홈', icon: Home },
-  { id: 'academy', label: '수업', icon: GraduationCap },
-  { id: 'studio', label: '스튜디오', icon: Sparkles },
-  { id: 'workshop', label: '집필실', icon: Feather },
-  { id: 'world', label: '카드집', icon: Users },
-  { id: 'library', label: '내 서재', icon: BookOpen },
+/** 휴대폰 아래 메뉴 4칸. '쓰기'와 '서재'는 안에서 다시 고른다 (SectionSwitch) */
+export const MOBILE_GROUPS: {
+  id: string;
+  label: string;
+  icon: typeof Home;
+  tabs: { id: NavTab; label: string }[];
+}[] = [
+  { id: 'home', label: '홈', icon: Home, tabs: [{ id: 'home', label: '홈' }] },
+  { id: 'academy', label: '수업', icon: GraduationCap, tabs: [{ id: 'academy', label: '수업' }] },
+  {
+    id: 'write',
+    label: '쓰기',
+    icon: Feather,
+    tabs: [
+      { id: 'workshop', label: '집필실' },
+      { id: 'studio', label: 'AI 스튜디오' },
+      { id: 'world', label: '인물·세계 카드' },
+    ],
+  },
+  {
+    id: 'shelf',
+    label: '서재',
+    icon: BookOpen,
+    tabs: [
+      { id: 'library', label: '내 서재' },
+      { id: 'submissions', label: '투고 기록장' },
+    ],
+  },
 ];
+
+export function groupOfTab(tab: NavTab) {
+  return MOBILE_GROUPS.find((g) => g.tabs.some((t) => t.id === tab)) ?? MOBILE_GROUPS[0];
+}
+
+/** 휴대폰에서 '쓰기'·'서재' 안의 화면을 고르는 줄 */
+export function SectionSwitch({
+  activeTab,
+  onSelectTab,
+}: {
+  activeTab: NavTab;
+  onSelectTab: (tab: NavTab) => void;
+}) {
+  const group = groupOfTab(activeTab);
+  if (group.tabs.length < 2) return null;
+  return (
+    <div
+      className="lg:hidden mb-5 grid gap-1.5 rounded-2xl bg-[#FFFDF9] border border-[#E8DFD1] p-1.5"
+      style={{ gridTemplateColumns: `repeat(${group.tabs.length}, minmax(0, 1fr))` }}
+      role="tablist"
+      aria-label={`${group.label} 화면 고르기`}
+    >
+      {group.tabs.map((t) => (
+        <button
+          key={t.id}
+          type="button"
+          role="tab"
+          aria-selected={activeTab === t.id}
+          onClick={() => onSelectTab(t.id)}
+          className={`min-h-11 rounded-xl text-xs font-bold cursor-pointer ${
+            activeTab === t.id ? 'bg-[#2F2822] text-white' : 'text-[#6B5E52]'
+          }`}
+        >
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export function MobileNav({
   activeTab,
   onSelectTab,
+  lastTabInGroup,
   onOpenSettings,
   onOpenMobileModal,
   theme,
   onCycleTheme,
   provider,
 }: MobileNavProps) {
+  const activeGroup = groupOfTab(activeTab);
   const ThemeIcon =
     theme === 'blossom' ? Flower2 : theme === 'moonlight' ? Moon : Sun;
   const themeLabel =
@@ -110,17 +172,18 @@ export function MobileNav({
 
       {/* 모바일 하단 탭 바 */}
       <nav
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-[#FFFDF9]/95 backdrop-blur-md border-t border-[#E8DFD1] grid grid-cols-6 px-1 pt-1.5 safe-bottom"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-[#FFFDF9]/95 backdrop-blur-md border-t border-[#E8DFD1] grid grid-cols-4 px-1 pt-1.5 safe-bottom"
         aria-label="모바일 메뉴"
       >
-        {MOBILE_TABS.map((tab) => {
+        {MOBILE_GROUPS.map((tab) => {
           const Icon = tab.icon;
-          const active = activeTab === tab.id;
+          const active = activeGroup.id === tab.id;
           return (
             <button
               key={tab.id}
               type="button"
-              onClick={() => onSelectTab(tab.id)}
+              aria-current={active ? 'page' : undefined}
+              onClick={() => onSelectTab(lastTabInGroup[tab.id] ?? tab.tabs[0].id)}
               className={`flex flex-col items-center justify-center min-h-[52px] rounded-lg text-xs whitespace-nowrap ${
                 active ? 'text-[#B35638] font-bold' : 'text-[#6B5E52]'
               }`}

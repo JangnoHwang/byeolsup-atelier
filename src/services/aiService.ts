@@ -5,6 +5,8 @@ import type {
   CharacterCard,
   CoachingFeedback,
   CoachingRubricScores,
+  ManuscriptDiagnosis,
+  ManuscriptDiagnosisItem,
   StoryBook,
   StoryGenerationInput,
   StoryPage,
@@ -1581,6 +1583,183 @@ ${pageText}
     encouragement:
       parsed.encouragement?.trim() || '한 줄 한 줄에 담긴 다정함이 아이에게 그대로 전해질 거예요.',
     generatedBy: settings.provider,
+  };
+}
+
+// --- 원고 전체 진단 (8가지) ---
+export const DIAGNOSIS_CRITERIA: { key: string; label: string; question: string }[] = [
+  { key: 'opening', label: '첫 장면', question: '첫 쪽에서 주인공과 문제가 바로 보이는가, 다음 장이 궁금한가' },
+  { key: 'desire', label: '욕망과 결핍', question: '주인공이 무엇을 원하고 무엇이 모자란지 분명한가' },
+  { key: 'structure', label: '구조', question: '시작-시도-위기-해결의 흐름이 있고, 주인공이 스스로 문제를 푸는가' },
+  { key: 'ending', label: '결말 여운', question: '교훈을 말로 하지 않고 장면으로 끝내며 여운이 남는가' },
+  { key: 'age', label: '연령 맞춤', question: '대상 연령의 낱말·문장 길이·관심사에 맞는가' },
+  { key: 'originality', label: '고유함', question: '어디서 본 듯한 설정이 아니라 이 작가만의 시선이 있는가' },
+  { key: 'pictureBook', label: '그림책다움', question: '그림이 할 일을 글이 다 설명하지 않는가, 장면이 바뀌는 리듬이 있는가' },
+  { key: 'rhythm', label: '문장 리듬', question: '소리 내어 읽을 때 걸리는 곳 없이 리듬이 사는가' },
+];
+
+function buildDemoDiagnosis(book: StoryBook): ManuscriptDiagnosis {
+  const pages = book.pages.filter((p) => p.text.trim());
+  const texts = pages.map((p) => p.text.trim());
+  const all = texts.join('\n');
+  const first = texts[0] ?? '';
+  const last = texts[texts.length - 1] ?? '';
+  const rhythm = analyzeStoryRhythm(all, book.ageGroup);
+  const tooLong = rhythm.sentences.filter((s) => s.isTooLong).length;
+  const moralWords = /(깨달았|배웠|소중하다는|알게 되었|교훈|해야 한다|하면 안 된다)/;
+  const desireWords = /(싶었|싶어|원했|바랐|갖고 싶|되고 싶|소원)/;
+  const clicheWords = /(옛날 옛적|어느 날 갑자기|행복하게 살았|모두 친구가 되었)/;
+  const explainWords = /(슬펐다|기뻤다|화가 났다|무서웠다|행복했다)/g;
+
+  const item = (key: string, score: number, comment: string): ManuscriptDiagnosisItem => ({
+    key,
+    label: DIAGNOSIS_CRITERIA.find((c) => c.key === key)?.label ?? key,
+    score: Math.max(1, Math.min(5, score)),
+    comment,
+  });
+
+  const items: ManuscriptDiagnosisItem[] = [
+    item(
+      'opening',
+      first.length === 0 ? 1 : first.length > 160 ? 2 : desireWords.test(first) || /[?？!]/.test(first) ? 4 : 3,
+      first.length > 160
+        ? '첫 쪽 설명이 길어요. 주인공이 무엇을 하고 있는 장면으로 바로 들어가 보세요.'
+        : '첫 쪽에 주인공이 곤란해지는 순간이 보이면 심사위원이 다음 장을 넘깁니다.'
+    ),
+    item(
+      'desire',
+      desireWords.test(all) ? 4 : 2,
+      desireWords.test(all)
+        ? '주인공이 바라는 것이 글에 드러나요. 그것을 막는 것도 분명한지 확인해 보세요.'
+        : '주인공이 무엇을 원하는지 한 문장으로 말할 수 있나요? 글에 그 마음이 보이게 해 주세요.'
+    ),
+    item(
+      'structure',
+      pages.length >= 8 ? 3 : pages.length >= 4 ? 3 : 2,
+      `지금 ${pages.length}쪽이에요. 주인공이 두세 번 시도하고, 한 번 크게 실패한 뒤 스스로 해결하는지 확인해 보세요.`
+    ),
+    item(
+      'ending',
+      moralWords.test(last) ? 2 : 3,
+      moralWords.test(last)
+        ? '마지막 쪽에서 교훈을 말로 정리하고 있어요. 그 마음이 보이는 장면 하나로 바꿔 보세요.'
+        : '마지막 장면이 처음 장면과 이어지면(되풀이·변화) 여운이 깊어져요.'
+    ),
+    item(
+      'age',
+      tooLong === 0 ? 4 : tooLong <= 2 ? 3 : 2,
+      tooLong === 0
+        ? '문장 길이가 대상 연령에 잘 맞아요.'
+        : `대상 연령에 비해 긴 문장이 ${tooLong}개 있어요. 집필실 리듬 표시를 보며 나눠 보세요.`
+    ),
+    item(
+      'originality',
+      clicheWords.test(all) ? 2 : 3,
+      clicheWords.test(all)
+        ? '흔한 표현(예: 행복하게 살았어요)이 보여요. 이 이야기에서만 나올 수 있는 장면으로 바꿔 보세요.'
+        : '설정이 흔하지 않은지, 작가만의 관찰이 한 군데라도 있는지 스스로 물어보세요.'
+    ),
+    item(
+      'pictureBook',
+      (all.match(explainWords)?.length ?? 0) > 2 ? 2 : 3,
+      (all.match(explainWords)?.length ?? 0) > 2
+        ? '감정을 말로 설명하는 문장이 여러 번 나와요. 그림과 행동이 보여 주게 맡겨 보세요.'
+        : '쪽마다 그림이 그릴 수 있는 다른 장면이 있는지 확인해 보세요.'
+    ),
+    item(
+      'rhythm',
+      rhythm.hasRepetitionRhythm || rhythm.detectedMimeticWords.length > 0 ? 4 : 3,
+      rhythm.summaryMessage
+    ),
+  ];
+
+  const weakest = [...items].sort((a, b) => a.score - b.score)[0];
+  return {
+    summary: `체험판 진단이에요 (글자 모양으로만 살펴봤어요). 《${book.title}》은 ${pages.length}쪽, 약 ${all.replace(/\s/g, '').length}자예요. AI를 연결하면 편집자가 내용까지 읽고 진단해요.`,
+    topPriority: `먼저 「${weakest.label}」부터 손봐 보세요. ${weakest.comment}`,
+    items,
+    generatedBy: 'demo',
+    createdAt: new Date().toISOString(),
+  };
+}
+
+export async function diagnoseManuscript(params: {
+  book: StoryBook;
+  settings: AuthorSettings;
+}): Promise<ManuscriptDiagnosis> {
+  const { book, settings } = params;
+  const pages = book.pages.filter((p) => p.text.trim());
+  if (pages.length === 0) {
+    throw new Error('진단할 원고가 비어 있어요. 먼저 글을 써 주세요.');
+  }
+  if (settings.provider === 'demo') {
+    return buildDemoDiagnosis(book);
+  }
+
+  const ageInfo = getAgeGuideline(book.ageGroup);
+  const manuscript = pages
+    .map((p, i) => `[${i + 1}쪽] ${p.text.trim()}`)
+    .join('\n')
+    .slice(0, 12000);
+  const criteria = DIAGNOSIS_CRITERIA.map((c) => `- ${c.key} (${c.label}): ${c.question}`).join('\n');
+
+  const prompt = `당신은 신춘문예·공모전 예심을 오래 맡아 온 아동문학 편집자입니다. 솔직하되 작가를 존중하는 말투로 말합니다.
+아래 원고 전체를 처음부터 끝까지 읽고, 투고 전에 무엇을 고쳐야 하는지 진단해 주세요. 한 쪽씩이 아니라 작품 전체를 봅니다.
+
+[작품 정보]
+- 제목: ${book.title}
+- 대상 연령: ${ageInfo.label} (${ageInfo.guide})
+
+[원고]
+${manuscript}
+
+[진단 항목]
+${criteria}
+
+[원칙]
+- 점수: 5 = 그대로 투고 가능, 4 = 작은 손질, 3 = 손볼 곳이 있음, 2 = 구조를 손질, 1 = 다시 쓰기를 권함. 평범한 습작은 3점이 기준입니다.
+- comment 는 2문장 안: 원고의 구절을 짧게 인용해 근거를 대고, 어떻게 고치면 좋을지 방향을 말하세요. 대신 써 주지는 마세요.
+- topPriority 는 가장 먼저 고칠 한 가지입니다.
+
+[반환 JSON]
+{
+  "summary": "작품 전체에 대한 총평 2문장",
+  "topPriority": "가장 먼저 고칠 한 가지 (1~2문장)",
+  "items": [ { "key": "opening", "score": 1~5 정수, "comment": "..." }, ... 8개 모두 ]
+}`;
+
+  const rawText =
+    settings.provider === 'gemini'
+      ? await callGeminiText(prompt, settings, true)
+      : await callOpenAiText(
+          '당신은 아동문학 공모전 예심 편집자입니다. 반드시 유효한 JSON만 반환하세요.',
+          prompt,
+          settings,
+          true
+        );
+
+  const parsed = parseJsonSafely<{
+    summary?: string;
+    topPriority?: string;
+    items?: { key?: string; score?: unknown; comment?: string }[];
+  }>(rawText);
+  const rawItems = Array.isArray(parsed.items) ? parsed.items : [];
+  const items = DIAGNOSIS_CRITERIA.map((c) => {
+    const found = rawItems.find((it) => it && it.key === c.key);
+    return {
+      key: c.key,
+      label: c.label,
+      score: clampScore(found?.score, 3),
+      comment: found?.comment?.trim() || '이 항목은 진단 결과를 받지 못했어요. 다시 진단해 보세요.',
+    };
+  });
+
+  return {
+    summary: parsed.summary?.trim() || '원고 전체를 읽었어요.',
+    topPriority: parsed.topPriority?.trim() || '가장 낮은 점수 항목부터 살펴보세요.',
+    items,
+    generatedBy: settings.provider,
+    createdAt: new Date().toISOString(),
   };
 }
 

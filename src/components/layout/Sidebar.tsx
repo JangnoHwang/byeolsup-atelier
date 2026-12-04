@@ -5,6 +5,7 @@ import {
   Flower2,
   GraduationCap,
   Home,
+  Mailbox,
   Moon,
   Settings,
   Smartphone,
@@ -12,6 +13,7 @@ import {
   Sun,
   Users,
 } from 'lucide-react';
+import { LESSON_COUNT, STAGE_COUNT } from '../../data/curriculum';
 import type { AIProviderMode, NavTab, ThemeId } from '../../types';
 
 interface SidebarProps {
@@ -35,11 +37,12 @@ const NAV_ITEMS: {
   icon: typeof Home;
 }[] = [
   { id: 'home', label: '아틀리에 홈', sub: '오늘의 영감과 성장', icon: Home },
-  { id: 'academy', label: '동화 아카데미', sub: '5단계 16강 작법 수업', icon: GraduationCap },
+  { id: 'academy', label: '동화 아카데미', sub: `${STAGE_COUNT}단계 ${LESSON_COUNT}강 작법 수업`, icon: GraduationCap },
   { id: 'studio', label: '동화 스튜디오', sub: 'AI와 글·그림 한 번에 만들기', icon: Sparkles },
   { id: 'workshop', label: '집필실', sub: '원고 쓰기 · 편집자 첨삭', icon: Feather },
   { id: 'world', label: '캐릭터·세계관 카드집', sub: '인물 카드 · 이야기 세계', icon: Users },
   { id: 'library', label: '내 서재', sub: '책 넘겨 보기 · 읽어 주기 · PDF', icon: BookOpen },
+  { id: 'submissions', label: '투고 기록장', sub: '마감일 · 요강 · 결과', icon: Mailbox },
 ];
 
 const PROVIDER_BADGE: Record<AIProviderMode, { label: string; className: string }> = {
@@ -205,6 +208,13 @@ export function Sidebar({
           <Settings className="w-4 h-4 text-[#6B5E52]" />
           <span>AI 연결 및 작가 설정</span>
         </button>
+        <a
+          href="/v1/index.html"
+          className="block text-center text-xs text-[#8B7B6B] hover:text-[#2F2822] underline py-1"
+          title="2026년 12월 5일까지 쓰던 화면을 그대로 열어요. 작품은 같이 보여요."
+        >
+          이전 버전 화면 보기
+        </a>
       </div>
     </aside>
   );

@@ -1,6 +1,14 @@
 {
   "rewrites": [
     {
+      "source": "/v1",
+      "destination": "/v1/index.html"
+    },
+    {
+      "source": "/v1/((?!assets/).*)",
+      "destination": "/v1/index.html"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }

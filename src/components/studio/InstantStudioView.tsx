@@ -17,6 +17,13 @@ import {
 import { AGE_GROUP_META, ART_STYLE_PRESETS } from '../../data/artStyles';
 import { DAILY_PROMPTS } from '../../data/expressions';
 import {
+  CHARACTER_QUICK_TAGS,
+  WORLD_QUICK_TAGS,
+  searchCharacters,
+  searchWorlds,
+} from '../../data/cardCatalog';
+import { PagedCardPicker, type PickerItem } from './PagedCardPicker';
+import {
   estimateImageWon,
   generateFullStory,
   generateIllustration,
@@ -31,6 +38,14 @@ import type {
   StudioSeedDraft,
   WorldCard,
 } from '../../types';
+
+function charToPickerItem(c: CharacterCard): PickerItem {
+  return { id: c.id, name: c.name, sub: [c.role, c.ageOrSpecies, c.desire].filter(Boolean).join(' · ') };
+}
+
+function worldToPickerItem(w: WorldCard): PickerItem {
+  return { id: w.id, name: w.name, sub: [w.seasonOrTime, w.description].filter(Boolean).join(' · ') };
+}
 
 /** 최신 책에 그림 주소만 끼워 넣는다 (그 사이 고친 본문은 그대로 둔다) */
 function insertPageImage(book: StoryBook, pageId: string, url: string): StoryBook {
@@ -566,55 +581,31 @@ export function InstantStudioView({
 
           {/* 오른쪽 5칸: 캐릭터/세계관/시리즈 연결 */}
           <div className="lg:col-span-5 space-y-4 bg-[#FAF6EE]/70 rounded-2xl border border-[#E8DFD1] p-4">
-            <div className="space-y-2">
-              <span className="text-xs font-bold text-[#2F2822]">
-                3. 출연 캐릭터 고르기 (선택 시 외형 일관성 유지)
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                {characters.map((c) => {
-                  const selected = selectedCharIds.includes(c.id);
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => toggleCharacter(c.id)}
-                      className={`px-2.5 py-1 rounded-full text-xs border transition-colors cursor-pointer ${
-                        selected
-                          ? 'bg-[#D97757] border-[#D97757] text-white font-semibold'
-                          : 'bg-[#FFFDF9] border-[#E8DFD1] text-[#6B5E52]'
-                      }`}
-                    >
-                      {c.name}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            <PagedCardPicker
+              title="3. 출연 캐릭터 고르기 (고르면 모습이 이어져요)"
+              items={characters}
+              toItem={charToPickerItem}
+              search={searchCharacters}
+              selectedIds={selectedCharIds}
+              onToggle={toggleCharacter}
+              quickTags={CHARACTER_QUICK_TAGS}
+              placeholder="캐릭터 찾기 (예: 고양이, 용기)"
+              accent="#D97757"
+              unit="명"
+            />
 
-            <div className="space-y-2">
-              <span className="text-xs font-bold text-[#2F2822]">
-                4. 배경 세계관 고르기 (선택)
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                {worlds.map((w) => {
-                  const selected = selectedWorldIds.includes(w.id);
-                  return (
-                    <button
-                      key={w.id}
-                      type="button"
-                      onClick={() => toggleWorld(w.id)}
-                      className={`px-2.5 py-1 rounded-full text-xs border transition-colors cursor-pointer ${
-                        selected
-                          ? 'bg-[#6E8B74] border-[#6E8B74] text-white font-semibold'
-                          : 'bg-[#FFFDF9] border-[#E8DFD1] text-[#6B5E52]'
-                      }`}
-                    >
-                      {w.name}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            <PagedCardPicker
+              title="4. 배경 세계관 고르기 (선택)"
+              items={worlds}
+              toItem={worldToPickerItem}
+              search={searchWorlds}
+              selectedIds={selectedWorldIds}
+              onToggle={toggleWorld}
+              quickTags={WORLD_QUICK_TAGS}
+              placeholder="세계관 찾기 (예: 바다, 시장)"
+              accent="#6E8B74"
+              unit="곳"
+            />
 
             <label className="block space-y-1.5 pt-1">
               <span className="text-xs font-bold text-[#2F2822]">

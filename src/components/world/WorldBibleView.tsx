@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Edit3,
   Globe2,
@@ -10,7 +10,17 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
+import {
+  CHARACTER_QUICK_TAGS,
+  isCatalogId,
+  searchCharacters,
+  searchWorlds,
+  withCatalogCharacters,
+  withCatalogWorlds,
+  WORLD_QUICK_TAGS,
+} from '../../data/cardCatalog';
 import { generateIllustration } from '../../services/aiService';
+import { CardSearchBar, Pager, usePaged } from '../common/CardSearchPager';
 import type {
   AuthorSettings,
   CharacterCard,
@@ -70,6 +80,36 @@ export function WorldBibleView({
   onNotify,
 }: WorldBibleViewProps) {
   const [activeTab, setActiveTab] = useState<'characters' | 'worlds'>('characters');
+  // 검색 · 5개씩 넘기기 (내 카드 + 기본 도감)
+  const [charQuery, setCharQuery] = useState('');
+  const [worldQuery, setWorldQuery] = useState('');
+  const [source, setSource] = useState<'all' | 'mine' | 'catalog'>('all');
+  const myCharIds = useMemo(() => new Set(characters.map((c) => c.id)), [characters]);
+  const myWorldIds = useMemo(() => new Set(worlds.map((w) => w.id)), [worlds]);
+  const allChars = useMemo(() => withCatalogCharacters(characters), [characters]);
+  const allWorlds = useMemo(() => withCatalogWorlds(worlds), [worlds]);
+  const shownChars = useMemo(
+    () =>
+      searchCharacters(
+        allChars.filter((c) =>
+          source === 'all' ? true : source === 'mine' ? myCharIds.has(c.id) : !myCharIds.has(c.id)
+        ),
+        charQuery
+      ),
+    [allChars, charQuery, myCharIds, source]
+  );
+  const shownWorlds = useMemo(
+    () =>
+      searchWorlds(
+        allWorlds.filter((w) =>
+          source === 'all' ? true : source === 'mine' ? myWorldIds.has(w.id) : !myWorldIds.has(w.id)
+        ),
+        worldQuery
+      ),
+    [allWorlds, worldQuery, myWorldIds, source]
+  );
+  const charPage = usePaged(shownChars, `${charQuery}|${source}`);
+  const worldPage = usePaged(shownWorlds, `${worldQuery}|${source}`);
   const [editingChar, setEditingChar] = useState<CharacterCard | null>(null);
   const [personalityInput, setPersonalityInput] = useState('');
   const [editingWorld, setEditingWorld] = useState<WorldCard | null>(null);
@@ -199,7 +239,7 @@ export function WorldBibleView({
                   : 'text-[#6B5E52]'
               }`}
             >
-              캐릭터 ({characters.length})
+              캐릭터 ({allChars.length})
             </button>
             <button
               type="button"
@@ -210,7 +250,7 @@ export function WorldBibleView({
                   : 'text-[#6B5E52]'
               }`}
             >
-              세계관 ({worlds.length})
+              세계관 ({allWorlds.length})
             </button>
           </div>
 
@@ -230,9 +270,61 @@ export function WorldBibleView({
       </div>
 
       {/* 캐릭터 카드 목록 */}
+      <div className="atelier-card rounded-3xl p-4 space-y-3">
+        {activeTab === 'characters' ? (
+          <CardSearchBar
+            value={charQuery}
+            onChange={setCharQuery}
+            placeholder="캐릭터 찾기 (예: 고양이, 겁쟁이, 할머니)"
+            quickTags={CHARACTER_QUICK_TAGS}
+          />
+        ) : (
+          <CardSearchBar
+            value={worldQuery}
+            onChange={setWorldQuery}
+            placeholder="세계관 찾기 (예: 바다, 겨울, 시장)"
+            quickTags={WORLD_QUICK_TAGS}
+            accent="#6E8B74"
+          />
+        )}
+        <div className="flex flex-wrap gap-1.5">
+          {(
+            [
+              { id: 'all', label: '전체' },
+              { id: 'mine', label: '내가 만든·고친 카드' },
+              { id: 'catalog', label: '기본 도감' },
+            ] as const
+          ).map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setSource(f.id)}
+              className={`min-h-9 px-3 rounded-xl text-xs font-semibold cursor-pointer ${
+                source === f.id ? 'bg-[#2F2822] text-white' : 'bg-[#FAF6EE] border border-[#E8DFD1] text-[#6B5E52]'
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+        <Pager
+          page={activeTab === 'characters' ? charPage.page : worldPage.page}
+          pageCount={activeTab === 'characters' ? charPage.pageCount : worldPage.pageCount}
+          total={activeTab === 'characters' ? charPage.total : worldPage.total}
+          onPage={activeTab === 'characters' ? charPage.setPage : worldPage.setPage}
+          unit={activeTab === 'characters' ? '명' : '곳'}
+        />
+      </div>
+
+      {(activeTab === 'characters' ? charPage.total : worldPage.total) === 0 && (
+        <p className="atelier-card rounded-3xl p-8 text-center text-sm text-[#6B5E52]">
+          찾는 카드가 없어요. 다른 낱말로 찾아보거나, 「새 {activeTab === 'characters' ? '캐릭터' : '세계관'} 만들기」로 직접 만들어 보세요.
+        </p>
+      )}
+
       {activeTab === 'characters' ? (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-          {characters.map((char) => (
+          {charPage.pageItems.map((char) => (
             <article
               key={char.id}
               className="atelier-card rounded-3xl p-5 flex flex-col justify-between space-y-4"
@@ -254,6 +346,11 @@ export function WorldBibleView({
                     <span className="text-[11px] font-semibold text-[#D97757]">
                       {char.role}
                     </span>
+                    {!myCharIds.has(char.id) && (
+                      <span className="ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-[#FCF4DF] text-[#8A6719]">
+                        기본 도감
+                      </span>
+                    )}
                     <h3 className="font-serif-book font-bold text-lg text-[#2F2822] truncate">
                       {char.name}
                     </h3>
@@ -326,12 +423,16 @@ export function WorldBibleView({
                 >
                   <Edit3 className="w-4 h-4" />
                 </button>
+                {myCharIds.has(char.id) && (
                 <button
                   type="button"
                   onClick={async () => {
-                    if (window.confirm(`'${char.name}' 캐릭터 카드를 삭제할까요?`)) {
+                    const msg = isCatalogId(char.id)
+                      ? `'${char.name}' 카드를 고치기 전 기본 도감 모습으로 되돌릴까요?`
+                      : `'${char.name}' 캐릭터 카드를 삭제할까요?`;
+                    if (window.confirm(msg)) {
                       await onDeleteCharacter(char.id);
-                      onNotify('캐릭터 카드를 삭제했어요.');
+                      onNotify(isCatalogId(char.id) ? '기본 도감 모습으로 되돌렸어요.' : '캐릭터 카드를 삭제했어요.');
                     }
                   }}
                   className="p-2 rounded-xl border border-[#E8DFD1] bg-[#FAF6EE] hover:bg-[#F9EAE4] text-[#B35638] cursor-pointer"
@@ -339,6 +440,7 @@ export function WorldBibleView({
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
+                )}
               </div>
             </article>
           ))}
@@ -346,7 +448,7 @@ export function WorldBibleView({
       ) : (
         /* 세계관 카드 목록 */
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-          {worlds.map((world) => (
+          {worldPage.pageItems.map((world) => (
             <article
               key={world.id}
               className="atelier-card rounded-3xl p-5 flex flex-col justify-between space-y-4"
@@ -357,6 +459,11 @@ export function WorldBibleView({
                     <span className="text-[11px] font-semibold text-[#44634A] flex items-center gap-1">
                       <Globe2 className="w-3.5 h-3.5" />
                       {world.seasonOrTime || '상상의 공간'}
+                      {!myWorldIds.has(world.id) && (
+                        <span className="ml-1 text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-[#FCF4DF] text-[#8A6719]">
+                          기본 도감
+                        </span>
+                      )}
                     </span>
                     <h3 className="font-serif-book font-bold text-lg text-[#2F2822] mt-0.5">
                       {world.name}
@@ -424,12 +531,16 @@ export function WorldBibleView({
                 >
                   <Edit3 className="w-4 h-4" />
                 </button>
+                {myWorldIds.has(world.id) && (
                 <button
                   type="button"
                   onClick={async () => {
-                    if (window.confirm(`'${world.name}' 세계관 카드를 삭제할까요?`)) {
+                    const msg = isCatalogId(world.id)
+                      ? `'${world.name}' 카드를 고치기 전 기본 도감 모습으로 되돌릴까요?`
+                      : `'${world.name}' 세계관 카드를 삭제할까요?`;
+                    if (window.confirm(msg)) {
                       await onDeleteWorld(world.id);
-                      onNotify('세계관 카드를 삭제했어요.');
+                      onNotify(isCatalogId(world.id) ? '기본 도감 모습으로 되돌렸어요.' : '세계관 카드를 삭제했어요.');
                     }
                   }}
                   className="p-2 rounded-xl border border-[#E8DFD1] bg-[#FAF6EE] hover:bg-[#F9EAE4] text-[#B35638] cursor-pointer"
@@ -437,11 +548,26 @@ export function WorldBibleView({
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
+                )}
               </div>
             </article>
           ))}
         </div>
       )}
+
+      {/* 아래쪽 쪽 넘기기 (휴대폰에서 다시 위로 안 올라가도 되게) */}
+      <div className="atelier-card rounded-2xl px-4 py-2">
+        <Pager
+          page={activeTab === 'characters' ? charPage.page : worldPage.page}
+          pageCount={activeTab === 'characters' ? charPage.pageCount : worldPage.pageCount}
+          total={activeTab === 'characters' ? charPage.total : worldPage.total}
+          onPage={(p) => {
+            (activeTab === 'characters' ? charPage.setPage : worldPage.setPage)(p);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          unit={activeTab === 'characters' ? '명' : '곳'}
+        />
+      </div>
 
       {/* 캐릭터 생성/수정 모달 */}
       {editingChar && (

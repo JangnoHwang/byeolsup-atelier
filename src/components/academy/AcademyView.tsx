@@ -13,10 +13,15 @@ import { CURRICULUM_LESSONS, STAGE_META } from '../../data/curriculum';
 import { coachLessonPractice } from '../../services/aiService';
 import type {
   AuthorSettings,
+  GraduationNote,
   Lesson,
+  LessonNote,
   LessonProgress,
+  StoryBook,
   StudioSeedDraft,
 } from '../../types';
+import { GraduationNotePanel } from './GraduationNotePanel';
+import { PracticeExtras } from './PracticeExtras';
 
 interface AcademyViewProps {
   lessonProgress: Record<string, LessonProgress>;
@@ -27,6 +32,13 @@ interface AcademyViewProps {
   ) => Promise<void>;
   onStartStudioWithSeed: (seed: StudioSeedDraft) => void;
   onNotify: (message: string) => void;
+  lessonNotes: Record<string, LessonNote>;
+  graduation: GraduationNote;
+  books: StoryBook[];
+  onUpdateLessonNote: (lessonId: string, updater: (prev: LessonNote) => LessonNote) => void;
+  onUpdateGraduation: (updater: (prev: GraduationNote) => GraduationNote) => void;
+  onSaveBook: (book: StoryBook) => Promise<StoryBook>;
+  onOpenInWorkshop: (bookId: string) => void;
 }
 
 type TrackFilter = 'all' | 'picture-book' | 'chapter-story';
@@ -43,6 +55,13 @@ export function AcademyView({
   onSaveLessonWork,
   onStartStudioWithSeed,
   onNotify,
+  lessonNotes,
+  graduation,
+  books,
+  onUpdateLessonNote,
+  onUpdateGraduation,
+  onSaveBook,
+  onOpenInWorkshop,
 }: AcademyViewProps) {
   const [trackFilter, setTrackFilter] = useState<TrackFilter>('all');
   const [selectedLessonId, setSelectedLessonId] = useState<string>(
@@ -150,6 +169,22 @@ export function AcademyView({
           ))}
         </div>
       </div>
+
+      <GraduationNotePanel
+        graduation={graduation}
+        lessonProgress={lessonProgress}
+        books={books}
+        settings={settings}
+        onUpdateGraduation={onUpdateGraduation}
+        onSaveBook={onSaveBook}
+        onOpenInWorkshop={onOpenInWorkshop}
+        onSelectLesson={(id) => {
+          setTrackFilter('all');
+          setSelectedLessonId(id);
+          setShowSampleAnswer(false);
+        }}
+        onNotify={onNotify}
+      />
 
       {/* 모바일 전용 커리큘럼 목차 토글 */}
       <div className="xl:hidden">
@@ -464,6 +499,34 @@ export function AcademyView({
                 )}
               </div>
             </div>
+
+            <PracticeExtras
+              key={currentLesson.id}
+              lesson={currentLesson}
+              practiceText={practiceText}
+              note={lessonNotes[currentLesson.id]}
+              inGraduation={Boolean(graduation.entries[currentLesson.id])}
+              onUpdateNote={(updater) => onUpdateLessonNote(currentLesson.id, updater)}
+              onAddToGraduation={() => {
+                const text = practiceText.trim();
+                if (!text) {
+                  onNotify('먼저 실습 칸에 글을 써 주세요.');
+                  return;
+                }
+                onUpdateGraduation((prev) => ({
+                  ...prev,
+                  entries: {
+                    ...prev.entries,
+                    [currentLesson.id]: { text, addedAt: new Date().toISOString() },
+                  },
+                }));
+                onNotify(`${currentLesson.order}강 글을 졸업 작품 노트에 담았어요.`);
+              }}
+              onRestoreText={(text) =>
+                void onSaveLessonWork(currentLesson.id, { practiceText: text })
+              }
+              onNotify={onNotify}
+            />
 
             {currentProgress?.lastFeedback && (
               <div className="rounded-2xl bg-[#EAF1EB]/75 border border-[#C9DEC9] p-5 space-y-2">

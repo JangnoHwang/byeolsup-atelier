@@ -11,12 +11,17 @@ import {
 } from 'lucide-react';
 import { AGE_GROUP_META } from '../../data/artStyles';
 import { DAILY_PROMPTS } from '../../data/expressions';
+import { CURRICULUM_LESSONS, LESSON_COUNT, STAGE_COUNT } from '../../data/curriculum';
 import type {
   AuthorBadge,
+  DailyEntry,
+  LessonProgress,
   NavTab,
   StoryBook,
   StudioSeedDraft,
 } from '../../types';
+import { DailyTenMinutes } from './DailyTenMinutes';
+import { ReviewCards } from './ReviewCards';
 
 interface AtelierHomeProps {
   authorName: string;
@@ -30,6 +35,11 @@ interface AtelierHomeProps {
   onStartStudioWithSeed: (seed: StudioSeedDraft) => void;
   onOpenBook: (book: StoryBook) => void;
   onEditBook: (bookId: string) => void;
+  lessonProgress: Record<string, LessonProgress>;
+  daily: DailyEntry[];
+  onAddDaily: (entry: DailyEntry) => void;
+  onRemoveDaily: (id: string) => void;
+  onNotify: (message: string) => void;
 }
 
 export function AtelierHome({
@@ -44,7 +54,25 @@ export function AtelierHome({
   onStartStudioWithSeed,
   onOpenBook,
   onEditBook,
+  lessonProgress,
+  daily,
+  onAddDaily,
+  onRemoveDaily,
+  onNotify,
 }: AtelierHomeProps) {
+  // 이어 쓰기: 가장 최근에 고친 내 원고, 가장 최근에 손댄 강의
+  const lastBook = [...books]
+    .filter((b) => !b.isSample)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+  const lastProgress = Object.values(lessonProgress)
+    .filter((p) => p.practiceText.trim() || p.completed)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+  const nextLesson =
+    CURRICULUM_LESSONS.find((l) => !lessonProgress[l.id]?.completed) ?? null;
+  const lessonToContinue = lastProgress && !lessonProgress[lastProgress.lessonId]?.completed
+    ? CURRICULUM_LESSONS.find((l) => l.id === lastProgress.lessonId) ?? nextLesson
+    : nextLesson;
+
   const [promptIdx, setPromptIdx] = useState(() =>
     new Date().getDate() % DAILY_PROMPTS.length
   );
@@ -62,6 +90,50 @@ export function AtelierHome({
 
   return (
     <div className="space-y-8">
+      {/* 이어 쓰기 */}
+      <section className="grid grid-cols-1 md:grid-cols-2 gap-3" aria-label="이어 하기">
+        <button
+          type="button"
+          onClick={() => (lastBook ? onEditBook(lastBook.id) : onNavigate('workshop'))}
+          className="atelier-card rounded-2xl p-4 text-left flex items-center gap-3 hover:border-[#D97757] cursor-pointer min-h-[72px]"
+        >
+          <span className="w-10 h-10 rounded-xl bg-[#F9EAE4] text-[#D97757] flex items-center justify-center shrink-0">
+            <Feather className="w-5 h-5" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-xs font-bold text-[#B35638]">이어 쓰기</span>
+            <span className="block font-serif-book font-bold text-base text-[#2F2822] truncate">
+              {lastBook ? `《${lastBook.title}》` : '새 원고지 펼치기'}
+            </span>
+            {lastBook && (
+              <span className="block text-[11px] text-[#6B5E52] truncate">
+                {lastBook.pages.length}쪽 · {lastBook.pages.find((p) => !p.text.trim()) ? '빈 쪽이 남았어요' : '퇴고 중'}
+              </span>
+            )}
+          </span>
+          <ArrowRight className="w-4 h-4 text-[#B35638] shrink-0" />
+        </button>
+        <button
+          type="button"
+          onClick={() => onNavigate('academy')}
+          className="atelier-card rounded-2xl p-4 text-left flex items-center gap-3 hover:border-[#6E8B74] cursor-pointer min-h-[72px]"
+        >
+          <span className="w-10 h-10 rounded-xl bg-[#EAF1EB] text-[#44634A] flex items-center justify-center shrink-0">
+            <GraduationCap className="w-5 h-5" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-xs font-bold text-[#44634A]">이어 배우기</span>
+            <span className="block font-serif-book font-bold text-base text-[#2F2822] truncate">
+              {lessonToContinue ? `${lessonToContinue.order}강 · ${lessonToContinue.title}` : '모든 강의를 수료했어요'}
+            </span>
+            <span className="block text-[11px] text-[#6B5E52]">
+              {completedLessonCount}/{totalLessonCount}강 수료
+            </span>
+          </span>
+          <ArrowRight className="w-4 h-4 text-[#44634A] shrink-0" />
+        </button>
+      </section>
+
       {/* 히어로 배너 */}
       <section className="atelier-card rounded-3xl overflow-hidden grid grid-cols-1 lg:grid-cols-12">
         <div className="lg:col-span-7 p-6 sm:p-9 flex flex-col justify-between space-y-6 bg-gradient-to-br from-[#FFFDF9] via-[#FAF6EE] to-[#F7EDE0]">
@@ -152,7 +224,7 @@ export function AtelierHome({
             동화 아카데미
           </h3>
           <p className="mt-1 text-xs text-[#6B5E52] leading-relaxed">
-            그림책·초등 동화부터 등단 준비까지 5단계 16강 실습 &amp; 편집자 첨삭
+            그림책·초등 동화부터 등단 준비, 첫 투고까지 {STAGE_COUNT}단계 {LESSON_COUNT}강 실습 &amp; 편집자 첨삭
           </p>
           <div className="mt-3 text-xs font-semibold text-[#44634A] flex items-center gap-1">
             <span>수업실 가기</span>
@@ -221,6 +293,16 @@ export function AtelierHome({
         </button>
       </section>
 
+      {/* 오늘의 10분 · 복습 카드 */}
+      <div className="grid grid-cols-1 xl:grid-cols-5 gap-4 items-start">
+        <div className="xl:col-span-3">
+          <DailyTenMinutes daily={daily} onAdd={onAddDaily} onRemove={onRemoveDaily} onNotify={onNotify} />
+        </div>
+        <div className="xl:col-span-2">
+          <ReviewCards lessonProgress={lessonProgress} onGoAcademy={() => onNavigate('academy')} />
+        </div>
+      </div>
+
       {/* 성장 트래커 & 배지 */}
       <section className="atelier-card rounded-3xl p-6 sm:p-7 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -248,7 +330,7 @@ export function AtelierHome({
           </button>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-7 gap-3">
           {badges.map((badge) => (
             <div
               key={badge.id}

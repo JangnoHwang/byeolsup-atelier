@@ -393,3 +393,80 @@ html[data-theme='blossom'] .text-\[\#8B7B6B\] { color: #7E6470; }
     height: 100%;
   }
 }
+
+/* ============================================
+   투고 원고 (A4) — 바탕체 11pt, 줄 간격 160%
+   ============================================ */
+.manuscript-sheet {
+  font-family: '바탕', Batang, 'Gowun Batang', serif;
+  color: #111111;
+  line-height: 1.6;
+}
+.manuscript-sheet .ms-title {
+  font-size: 1.6em;
+  font-weight: 700;
+  text-align: center;
+  margin: 2.5em 0 1.2em;
+}
+.manuscript-sheet .ms-meta {
+  text-align: center;
+  margin: 0 0 0.6em;
+}
+.manuscript-sheet .ms-h2 {
+  font-size: 1.15em;
+  font-weight: 700;
+  margin: 1.2em 0 0.5em;
+}
+.manuscript-sheet .ms-h3 {
+  font-weight: 700;
+  margin: 1em 0 0.3em;
+}
+.manuscript-sheet .ms-center {
+  text-align: center;
+}
+.manuscript-sheet .ms-p {
+  text-indent: 1em;
+  margin: 0 0 0.35em;
+}
+.manuscript-sheet .ms-note {
+  color: #555555;
+  font-size: 0.92em;
+  margin: 0 0 0.3em;
+}
+
+.manuscript-print-root {
+  display: none;
+}
+
+@page manuscript {
+  size: A4;
+  margin: 25mm 22mm 25mm 22mm;
+  @bottom-center {
+    content: '- ' counter(page) ' -';
+    font-family: '바탕', Batang, serif;
+    font-size: 9pt;
+  }
+}
+
+@media print {
+  body.printing-manuscript .print-book-root {
+    display: none !important;
+  }
+  body.printing-manuscript .manuscript-print-root {
+    display: block !important;
+  }
+  .manuscript-print-root .manuscript-sheet {
+    page: manuscript;
+    font-size: 11pt;
+    line-height: 160%;
+    break-after: page;
+    page-break-after: always;
+  }
+  .manuscript-print-root .manuscript-sheet:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+  .manuscript-print-root .manuscript-cover {
+    padding-top: 40mm;
+  }
+}

@@ -15,7 +15,8 @@ export type NavTab =
   | 'studio'
   | 'workshop'
   | 'world'
-  | 'library';
+  | 'library'
+  | 'submissions';
 
 export type VoicePresetId = 'gentle-mom' | 'bright-child' | 'calm-narrator';
 
@@ -58,6 +59,36 @@ export interface StoryBook {
   createdAt: string;
   updatedAt: string;
   isSample?: boolean;
+  /** 투고 원고 정보 (기획 의도·줄거리·작가 소개 등) */
+  submission?: SubmissionInfo;
+  /** 저장해 둔 판본 (글만, 최근 것이 앞) */
+  versions?: BookVersion[];
+  /** 졸업 작품 노트에서 옮겨 온 설계 메모 */
+  outlineNote?: string;
+}
+
+export type SubmissionMode = 'publisher' | 'contest';
+export type SubmissionCategory = 'picture-book' | 'short-story';
+
+export interface SubmissionInfo {
+  /** publisher = 출판사 투고(이름 넣음), contest = 공모전 익명 응모(이름 뺌) */
+  mode: SubmissionMode;
+  /** 그림책 글 / 단편동화 */
+  category: SubmissionCategory;
+  realName: string;
+  penName: string;
+  contact: string;
+  intent: string;
+  synopsis: string;
+  authorBio: string;
+}
+
+export interface BookVersion {
+  id: string;
+  savedAt: string;
+  label: string;
+  title: string;
+  pages: { pageNumber: number; text: string }[];
 }
 
 export interface CharacterCard {
@@ -73,6 +104,8 @@ export interface CharacterCard {
   visualTraitsEn: string;
   portraitUrl?: string;
   linkedSeries?: string;
+  /** 검색용 낱말 (기본 도감 카드) */
+  tags?: string[];
   createdAt: string;
 }
 
@@ -86,6 +119,8 @@ export interface WorldCard {
   magicRule: string;
   colorPalette: string[];
   description: string;
+  /** 검색용 낱말 (기본 도감 카드) */
+  tags?: string[];
   createdAt: string;
 }
 
@@ -102,9 +137,11 @@ export interface LessonBeforeAfter {
   reason: string;
 }
 
+export type LessonStage = 1 | 2 | 3 | 4 | 5 | 6;
+
 export interface Lesson {
   id: string;
-  stage: 1 | 2 | 3 | 4 | 5;
+  stage: LessonStage;
   stageTitle: string;
   order: number;
   title: string;
@@ -125,6 +162,8 @@ export interface Lesson {
   /** true면 'AI로 예시 그림책 만들기' 단추를 숨김 (실무 강의) */
   hideStudioSeed?: boolean;
   beforeAfter: LessonBeforeAfter;
+  /** 실습 뒤 스스로 확인할 질문 3개 */
+  selfChecks?: string[];
   editorSecret: string;
   practiceTitle: string;
   practicePrompt: string;
@@ -139,6 +178,77 @@ export interface LessonProgress {
   practiceText: string;
   lastFeedback?: string;
   updatedAt: string;
+}
+
+/** 강의마다 따로 두는 기록 (점검표 체크, 다시 쓰기 이력) — localStorage */
+export interface LessonNote {
+  checks: boolean[];
+  /** 다시 쓰기 전 글 (오래된 것이 앞, 최대 3개) */
+  revisions: { text: string; savedAt: string }[];
+}
+
+/** 졸업 작품 노트: 강의 실습을 한 작품으로 모은다 */
+export interface GraduationNote {
+  title: string;
+  entries: Record<string, { text: string; addedAt: string }>;
+  transferredBookId?: string;
+}
+
+/** 오늘의 10분 쓰기 기록 */
+export interface DailyEntry {
+  id: string;
+  /** YYYY-MM-DD (이 기기 시간 기준) */
+  date: string;
+  kind: 'prompt' | 'copy';
+  prompt: string;
+  text: string;
+  createdAt: string;
+}
+
+export type SubmissionStatus =
+  | 'preparing'
+  | 'submitted'
+  | 'waiting'
+  | 'accepted'
+  | 'rejected';
+
+/** 투고 기록장 한 줄 */
+export interface SubmissionRecord {
+  id: string;
+  bookId?: string;
+  bookTitle: string;
+  target: string;
+  kind: SubmissionMode;
+  status: SubmissionStatus;
+  deadline?: string;
+  submittedAt?: string;
+  resultDate?: string;
+  guidelines: string;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WritingExtras {
+  lessonNotes: Record<string, LessonNote>;
+  graduation: GraduationNote;
+  daily: DailyEntry[];
+  submissions: SubmissionRecord[];
+}
+
+export interface ManuscriptDiagnosisItem {
+  key: string;
+  label: string;
+  score: number; // 1~5
+  comment: string;
+}
+
+export interface ManuscriptDiagnosis {
+  summary: string;
+  topPriority: string;
+  items: ManuscriptDiagnosisItem[];
+  generatedBy: AIProviderMode;
+  createdAt: string;
 }
 
 export interface CoachingRubricScores {
@@ -244,6 +354,8 @@ export interface AtelierState {
   worlds: WorldCard[];
   lessonProgress: Record<string, LessonProgress>;
   settings: AuthorSettings;
+  /** 새 버전에서 더한 쓰기 기록 (예전 백업에는 없음) */
+  extras?: WritingExtras;
 }
 
 export interface StoryGenerationInput {

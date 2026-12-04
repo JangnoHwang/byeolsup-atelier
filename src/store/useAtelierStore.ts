@@ -21,14 +21,30 @@ import {
   saveWorld as dbSaveWorld,
   syncAtelierCollections,
 } from '../services/storage';
+import {
+  countWritingDaysThisWeek,
+  EMPTY_EXTRAS,
+  loadExtras,
+  saveAllExtras,
+  saveDaily,
+  saveGraduation,
+  saveLessonNotes,
+  saveSubmissions,
+  WEEKLY_GOAL_DAYS,
+} from '../services/extraStorage';
 import type {
   AtelierState,
   AuthorBadge,
   AuthorSettings,
   CharacterCard,
+  DailyEntry,
+  GraduationNote,
+  LessonNote,
   LessonProgress,
   StoryBook,
+  SubmissionRecord,
   WorldCard,
+  WritingExtras,
 } from '../types';
 
 interface AtelierStoreOptions {
@@ -42,6 +58,7 @@ export function useAtelierStore(options: AtelierStoreOptions = {}) {
   const [worlds, setWorlds] = useState<WorldCard[]>([]);
   const [lessonProgress, setLessonProgress] = useState<Record<string, LessonProgress>>({});
   const [settings, setSettings] = useState<AuthorSettings>(() => loadSettings());
+  const [extras, setExtras] = useState<WritingExtras>(() => loadExtras());
   const [isLoaded, setIsLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -248,6 +265,89 @@ export function useAtelierStore(options: AtelierStoreOptions = {}) {
     [reportWriteError]
   );
 
+  /** 새 쓰기 기록 저장 (localStorage). 실패하면 알린다 */
+  const persistExtra = useCallback(
+    (save: () => void) => {
+      try {
+        save();
+      } catch (error) {
+        reportWriteError(error);
+      }
+    },
+    [reportWriteError]
+  );
+
+  const updateLessonNote = useCallback(
+    (lessonId: string, updater: (prev: LessonNote) => LessonNote) => {
+      setExtras((prev) => {
+        const current = prev.lessonNotes[lessonId] ?? { checks: [], revisions: [] };
+        const lessonNotes = { ...prev.lessonNotes, [lessonId]: updater(current) };
+        persistExtra(() => saveLessonNotes(lessonNotes));
+        return { ...prev, lessonNotes };
+      });
+    },
+    [persistExtra]
+  );
+
+  const updateGraduation = useCallback(
+    (updater: (prev: GraduationNote) => GraduationNote) => {
+      setExtras((prev) => {
+        const graduation = updater(prev.graduation);
+        persistExtra(() => saveGraduation(graduation));
+        return { ...prev, graduation };
+      });
+    },
+    [persistExtra]
+  );
+
+  const addDailyEntry = useCallback(
+    (entry: DailyEntry) => {
+      setExtras((prev) => {
+        const daily = [entry, ...prev.daily].slice(0, 400);
+        persistExtra(() => saveDaily(daily));
+        return { ...prev, daily };
+      });
+    },
+    [persistExtra]
+  );
+
+  const removeDailyEntry = useCallback(
+    (id: string) => {
+      setExtras((prev) => {
+        const daily = prev.daily.filter((d) => d.id !== id);
+        persistExtra(() => saveDaily(daily));
+        return { ...prev, daily };
+      });
+    },
+    [persistExtra]
+  );
+
+  const upsertSubmission = useCallback(
+    (record: SubmissionRecord) => {
+      setExtras((prev) => {
+        const next = { ...record, updatedAt: new Date().toISOString() };
+        const exists = prev.submissions.some((r) => r.id === record.id);
+        const submissions = exists
+          ? prev.submissions.map((r) => (r.id === record.id ? next : r))
+          : [next, ...prev.submissions];
+        persistExtra(() => saveSubmissions(submissions));
+        return { ...prev, submissions };
+      });
+    },
+    [persistExtra]
+  );
+
+  const removeSubmission = useCallback(
+    (id: string) => {
+      setExtras((prev) => {
+        const submissions = prev.submissions.filter((r) => r.id !== id);
+        persistExtra(() => saveSubmissions(submissions));
+        return { ...prev, submissions };
+      });
+    },
+    [persistExtra]
+  );
+
   const exportBackup = useCallback(() => {
     return exportAllDataAsJson({
       books,
@@ -255,8 +355,9 @@ export function useAtelierStore(options: AtelierStoreOptions = {}) {
       worlds,
       lessonProgress,
       settings,
+      extras,
     });
-  }, [books, characters, worlds, lessonProgress, settings]);
+  }, [books, characters, worlds, lessonProgress, settings, extras]);
 
   const importBackup = useCallback(async (jsonText: string) => {
     const parsed = parseImportedJson(jsonText);
@@ -280,6 +381,16 @@ export function useAtelierStore(options: AtelierStoreOptions = {}) {
     setCharacters(parsed.characters);
     setWorlds(parsed.worlds);
     setLessonProgress(parsed.lessonProgress);
+    // 예전 백업에는 쓰기 기록이 없다 → 그때는 이 기기 기록을 그대로 둔다
+    if (parsed.extras) {
+      const imported = parsed.extras;
+      try {
+        saveAllExtras(imported);
+      } catch (error) {
+        throw reportWriteError(error);
+      }
+      setExtras(imported);
+    }
     setLoadError(null);
   }, [reportWriteError]);
 
@@ -312,51 +423,71 @@ export function useAtelierStore(options: AtelierStoreOptions = {}) {
     [books]
   );
 
+  // 배지는 '쓰기 습관' 중심 (연속 일수는 세지 않는다)
   const badges = useMemo<AuthorBadge[]>(() => {
     const hasPractice = Object.values(lessonProgress).some(
       (p) => p.practiceText.trim().length >= 10
     );
-    const hasIllustratedUserBook = books.some(
-      (b) => !b.isSample && b.pages.some((p) => Boolean(p.imageUrl))
+    const weekDays = countWritingDaysThisWeek(extras.daily);
+    const totalRevisions = Object.values(extras.lessonNotes).reduce(
+      (sum, n) => sum + n.revisions.length,
+      0
     );
-    const hasCustomCharacter = characters.length > SAMPLE_CHARACTERS.length;
-    const hasSeries = books.some((b) => Boolean(b.seriesName) && !b.isSample);
+    // 내가 직접 쓴 쪽(AI 도움 표시 없는 쪽) 글자 수가 원고지 10매(2,000자) 이상인 책
+    const hasTenSheets = books.some(
+      (b) =>
+        !b.isSample &&
+        b.pages
+          .filter((p) => !p.aiAssisted)
+          .reduce((sum, p) => sum + p.text.replace(/\s/g, '').length, 0) >= 2000
+    );
+    const hasSubmissionDraft = books.some(
+      (b) => !b.isSample && Boolean(b.submission?.synopsis.trim() && b.submission?.intent.trim())
+    );
+    const hasSubmitted = extras.submissions.some((r) => r.status !== 'preparing');
 
     return [
       {
         id: 'first-seed',
         title: '첫 글감 씨앗',
-        description: '아카데미 첫 강의를 수료하거나 실습 글을 남겼어요',
-        earned: completedLessonCount >= 1 || hasPractice,
+        description: '오늘의 10분을 쓰거나 수업 실습 글을 남겼어요',
+        earned: extras.daily.length > 0 || hasPractice,
         icon: '🌱',
       },
       {
-        id: 'first-book',
-        title: '첫 동화책 탄생',
-        description: '나만의 창작 동화책을 첫 권 완성했어요',
-        earned: userBookCount >= 1,
-        icon: '📖',
+        id: 'week-three',
+        title: '이번 주 3일 쓰기',
+        description: `이번 주에 ${WEEKLY_GOAL_DAYS}일 이상 10분 쓰기를 했어요 (지금 ${weekDays}일)`,
+        earned: weekDays >= WEEKLY_GOAL_DAYS,
+        icon: '🗓️',
       },
       {
-        id: 'picture-magician',
-        title: '그림 마법사',
-        description: '내 동화에 직접 삽화를 넣어 그림책을 만들었어요',
-        earned: hasIllustratedUserBook,
-        icon: '🎨',
+        id: 'rewrite-three',
+        title: '다시 쓰기 세 번',
+        description: `수업 실습을 고쳐 쓴 기록이 3번 쌓였어요 (지금 ${totalRevisions}번)`,
+        earned: totalRevisions >= 3,
+        icon: '✍️',
       },
       {
-        id: 'world-builder',
-        title: '세계관 창조자',
-        description: '나만의 캐릭터 카드를 새롭게 만들었어요',
-        earned: hasCustomCharacter,
-        icon: '🦊',
+        id: 'ten-sheets',
+        title: '원고지 10매',
+        description: '내 손으로 쓴 글이 한 작품에 원고지 10매(2,000자)를 넘었어요',
+        earned: hasTenSheets,
+        icon: '📜',
       },
       {
-        id: 'series-author',
-        title: '시리즈 작가',
-        description: '시리즈로 이어지는 두 번째 이야기를 피워냈어요',
-        earned: hasSeries,
-        icon: '✨',
+        id: 'submission-ready',
+        title: '투고 원고 준비',
+        description: '기획 의도와 줄거리를 갖춘 투고 원고를 만들었어요',
+        earned: hasSubmissionDraft,
+        icon: '📮',
+      },
+      {
+        id: 'first-submit',
+        title: '첫 투고',
+        description: '투고 기록장에 실제로 낸 원고를 적었어요',
+        earned: hasSubmitted,
+        icon: '✉️',
       },
       {
         id: 'master-graduate',
@@ -366,7 +497,7 @@ export function useAtelierStore(options: AtelierStoreOptions = {}) {
         icon: '🏆',
       },
     ];
-  }, [books, characters.length, completedLessonCount, lessonProgress, userBookCount]);
+  }, [books, completedLessonCount, extras, lessonProgress]);
 
   return {
     isLoaded,
@@ -380,6 +511,13 @@ export function useAtelierStore(options: AtelierStoreOptions = {}) {
     totalLessonCount: CURRICULUM_LESSONS.length,
     userBookCount,
     badges,
+    extras: extras ?? EMPTY_EXTRAS,
+    updateLessonNote,
+    updateGraduation,
+    addDailyEntry,
+    removeDailyEntry,
+    upsertSubmission,
+    removeSubmission,
     updateSettings,
     upsertBook,
     removeBook,

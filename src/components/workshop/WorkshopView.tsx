@@ -2,7 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertCircle,
+  ArrowLeftRight,
   BookOpen,
+  ClipboardList,
+  History,
+  Send,
   CheckSquare,
   Feather,
   ImagePlus,
@@ -28,7 +32,14 @@ import {
   STORY_CLOSERS,
   STORY_OPENERS,
 } from '../../data/expressions';
-import { coachManuscript, generateIllustration } from '../../services/aiService';
+import {
+  coachManuscript,
+  diagnoseManuscript,
+  generateIllustration,
+} from '../../services/aiService';
+import { BookTransferModal } from '../library/BookTransferModal';
+import { SubmissionExportModal } from './SubmissionExportModal';
+import { VersionsModal } from './VersionsModal';
 import { analyzeStoryRhythm, countManuscriptPaper } from '../../services/rhythmAnalyzer';
 import {
   isSpeechSupported,
@@ -41,6 +52,8 @@ import type {
   CharacterCard,
   CoachingFeedback,
   ExpressionItem,
+  ManuscriptDiagnosis,
+  NavTab,
   StoryBook,
   StoryPage,
   WorldCard,
@@ -56,9 +69,11 @@ interface WorkshopViewProps {
   onSaveBook: (book: StoryBook) => Promise<StoryBook>;
   onOpenBook: (book: StoryBook) => void;
   onNotify: (message: string) => void;
+  onNavigate?: (tab: NavTab) => void;
 }
 
-type RightTab = 'coaching' | 'checklist' | 'treasure';
+type RightTab = 'coaching' | 'diagnosis' | 'checklist' | 'treasure';
+type WorkshopModal = 'submission' | 'versions' | 'transfer' | null;
 type TreasureCategory = ExpressionItem['category'] | 'verbs' | 'formulas';
 
 const SCORE_LABELS: { key: keyof CoachingFeedback['scores']; label: string }[] = [
@@ -89,6 +104,7 @@ export function WorkshopView({
   onSaveBook,
   onOpenBook,
   onNotify,
+  onNavigate,
 }: WorkshopViewProps) {
   const activeSourceBook =
     books.find((b) => b.id === selectedBookId) ?? books[0] ?? null;
@@ -113,6 +129,10 @@ export function WorkshopView({
   const [illustBusy, setIllustBusy] = useState(false);
   const [isSpeakingPage, setIsSpeakingPage] = useState(false);
   const [workshopError, setWorkshopError] = useState<string | null>(null);
+  const [openModal, setOpenModal] = useState<WorkshopModal>(null);
+  const [diagnosis, setDiagnosis] = useState<ManuscriptDiagnosis | null>(null);
+  const [diagnosisBusy, setDiagnosisBusy] = useState(false);
+  const [showOutline, setShowOutline] = useState(false);
   const [mobilePane, setMobilePane] = useState<'editor' | 'pages' | 'assistant'>(
     'editor'
   );
@@ -150,6 +170,8 @@ export function WorkshopView({
       setWorkingBook(activeSourceBook);
       setPageIdx(0);
       setCoaching(null);
+      setDiagnosis(null);
+      setOpenModal(null);
       stopSpeaking();
       setIsSpeakingPage(false);
     }
@@ -418,6 +440,23 @@ export function WorkshopView({
     }
   };
 
+  const handleDiagnose = async () => {
+    setWorkshopError(null);
+    setDiagnosisBusy(true);
+    setRightTab('diagnosis');
+    try {
+      const res = await diagnoseManuscript({ book: workingBook, settings });
+      setDiagnosis(res);
+      onNotify('원고 전체 진단이 나왔어요.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '진단 중 문제가 생겼어요.';
+      setWorkshopError(msg);
+      onNotify(msg);
+    } finally {
+      setDiagnosisBusy(false);
+    }
+  };
+
   const handleApplyRewrite = () => {
     if (!coaching?.rewriteSuggestion || !currentPage) return;
     setRewriteUndo({
@@ -579,7 +618,80 @@ export function WorkshopView({
             <span>그림책으로 보기</span>
           </button>
         </div>
+
+        {/* 투고·판본·옮기기 */}
+        <div className="w-full flex flex-wrap items-center gap-2 pt-3 border-t border-[#EFE7DA]">
+          <button
+            type="button"
+            onClick={() => setOpenModal('submission')}
+            className="inline-flex items-center gap-1.5 min-h-10 px-3 rounded-xl border border-[#ECCAC0] bg-[#F9EAE4]/70 hover:bg-[#F9EAE4] text-[#B35638] text-xs font-semibold cursor-pointer"
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>투고 원고 만들기 (A4)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setOpenModal('versions')}
+            className="inline-flex items-center gap-1.5 min-h-10 px-3 rounded-xl border border-[#C9DEC9] bg-[#EAF1EB]/60 hover:bg-[#EAF1EB] text-[#3C5B42] text-xs font-semibold cursor-pointer"
+          >
+            <History className="w-3.5 h-3.5" />
+            <span>판본 저장·비교{workingBook.versions?.length ? ` (${workingBook.versions.length})` : ''}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleDiagnose()}
+            disabled={diagnosisBusy}
+            className="inline-flex items-center gap-1.5 min-h-10 px-3 rounded-xl border border-[#E8DFD1] bg-[#FAF6EE] hover:bg-[#F3ECE0] text-[#2F2822] text-xs font-semibold cursor-pointer disabled:opacity-50"
+          >
+            <ClipboardList className="w-3.5 h-3.5" />
+            <span>{diagnosisBusy ? '원고 전체를 읽는 중...' : '원고 전체 진단'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setOpenModal('transfer')}
+            className="inline-flex items-center gap-1.5 min-h-10 px-3 rounded-xl border border-[#DDD5EB] bg-[#F0EDF6]/60 hover:bg-[#F0EDF6] text-[#675785] text-xs font-semibold cursor-pointer"
+          >
+            <ArrowLeftRight className="w-3.5 h-3.5" />
+            <span>다른 기기로 옮기기</span>
+          </button>
+        </div>
       </div>
+
+      {openModal === 'submission' && (
+        <SubmissionExportModal
+          book={workingBook}
+          onChangeSubmission={(info) =>
+            setWorkingBook((prev) => (prev ? { ...prev, submission: info } : prev))
+          }
+          onClose={() => setOpenModal(null)}
+          onNotify={onNotify}
+          onOpenSubmissionLog={
+            onNavigate
+              ? () => {
+                  setOpenModal(null);
+                  onNavigate('submissions');
+                }
+              : undefined
+          }
+        />
+      )}
+      {openModal === 'versions' && (
+        <VersionsModal
+          book={workingBook}
+          onUpdateBook={(next) => setWorkingBook(next)}
+          onClose={() => setOpenModal(null)}
+          onNotify={onNotify}
+        />
+      )}
+      {openModal === 'transfer' && (
+        <BookTransferModal
+          book={workingBook}
+          books={books}
+          onImportBook={(b) => onSaveBook(b)}
+          onClose={() => setOpenModal(null)}
+          onNotify={onNotify}
+        />
+      )}
 
       {/* 상세 오류 안내 배너 */}
       {workshopError && (
@@ -671,6 +783,24 @@ export function WorkshopView({
                 </select>
               </label>
             </div>
+
+            {workingBook.outlineNote && (
+              <div className="rounded-2xl border border-[#EED9A1] bg-[#FCF4DF]/60 p-3 space-y-2">
+                <button
+                  type="button"
+                  onClick={() => setShowOutline((v) => !v)}
+                  className="w-full flex items-center justify-between text-xs font-bold text-[#8A6719] cursor-pointer"
+                >
+                  <span>졸업 작품 노트 (설계 메모)</span>
+                  <span>{showOutline ? '접기' : '펼치기'}</span>
+                </button>
+                {showOutline && (
+                  <p className="text-[11px] text-[#2F2822] leading-relaxed whitespace-pre-line max-h-[320px] overflow-y-auto">
+                    {workingBook.outlineNote}
+                  </p>
+                )}
+              </div>
+            )}
 
             <div className="space-y-2">
               <div className="flex items-center justify-between">
@@ -1057,10 +1187,11 @@ export function WorkshopView({
               mobilePane === 'assistant' ? 'flex' : 'hidden xl:flex'
             } xl:col-span-4 atelier-card rounded-3xl overflow-hidden flex-col`}
           >
-            <div className="grid grid-cols-3 border-b border-[#EFE7DA] bg-[#FAF6EE]">
+            <div className="grid grid-cols-4 border-b border-[#EFE7DA] bg-[#FAF6EE]">
               {(
                 [
                   { id: 'coaching', label: 'AI 편집자' },
+                  { id: 'diagnosis', label: '전체 진단' },
                   { id: 'checklist', label: '퇴고 10선' },
                   { id: 'treasure', label: '표현 보물' },
                 ] as { id: RightTab; label: string }[]
@@ -1213,6 +1344,61 @@ export function WorkshopView({
                       <p className="text-xs text-[#6B5E52] italic bg-[#FAF6EE] rounded-xl p-3 border border-[#EFE7DA]">
                         “{coaching.encouragement}”
                       </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {rightTab === 'diagnosis' && (
+                <div className="space-y-4">
+                  <div className="rounded-2xl bg-[#FAF6EE] border border-[#E8DFD1] p-4 space-y-2">
+                    <div className="flex items-center gap-2 text-xs font-bold text-[#2F2822]">
+                      <ClipboardList className="w-4 h-4 text-[#6E8B74]" />
+                      원고 전체 진단 (8가지)
+                    </div>
+                    <p className="text-xs text-[#6B5E52] leading-relaxed">
+                      한 쪽씩이 아니라 처음부터 끝까지 읽고 첫 장면, 욕망과 결핍, 구조, 결말 여운, 연령, 고유함, 그림책다움, 문장 리듬을 봐요.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void handleDiagnose()}
+                      disabled={diagnosisBusy}
+                      className="w-full inline-flex items-center justify-center gap-1.5 min-h-11 rounded-xl bg-[#6E8B74] hover:bg-[#5B7660] disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      {diagnosisBusy ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>원고 전체를 읽는 중...</span>
+                        </>
+                      ) : (
+                        <span>{diagnosis ? '다시 진단하기' : '진단 받기'}</span>
+                      )}
+                    </button>
+                  </div>
+                  {diagnosis && (
+                    <div className="space-y-3">
+                      <p className="text-xs text-[#2F2822] leading-relaxed">{diagnosis.summary}</p>
+                      <div className="rounded-2xl bg-[#F9EAE4]/70 border border-[#ECCAC0] p-3 text-xs text-[#7A3B22] leading-relaxed">
+                        <strong>먼저 고칠 것: </strong>
+                        {diagnosis.topPriority}
+                      </div>
+                      <ul className="space-y-2">
+                        {diagnosis.items.map((it) => (
+                          <li key={it.key} className="rounded-2xl border border-[#E8DFD1] bg-[#FFFDF9] p-3 space-y-1.5">
+                            <div className="flex items-center gap-2 text-[11px]">
+                              <span className="w-20 font-bold text-[#2F2822]">{it.label}</span>
+                              <div className="flex-1 h-2 rounded-full bg-[#E8DFD1] overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full ${it.score <= 2 ? 'bg-[#D97757]' : 'bg-[#6E8B74]'}`}
+                                  style={{ width: `${(it.score / 5) * 100}%` }}
+                                />
+                              </div>
+                              <span className="w-7 text-right font-bold text-[#2F2822]">{it.score}/5</span>
+                            </div>
+                            <p className="text-[11px] text-[#6B5E52] leading-relaxed">{it.comment}</p>
+                          </li>
+                        ))}
+                      </ul>
                     </div>
                   )}
                 </div>

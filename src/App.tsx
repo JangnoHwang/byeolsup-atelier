@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AcademyView } from './components/academy/AcademyView';
 import { AtelierHome } from './components/home/AtelierHome';
-import { MobileNav } from './components/layout/MobileNav';
+import { groupOfTab, MobileNav, SectionSwitch } from './components/layout/MobileNav';
+import { BookTransferModal } from './components/library/BookTransferModal';
+import { SubmissionLogView } from './components/submissions/SubmissionLogView';
 import { Sidebar } from './components/layout/Sidebar';
 import { LibraryView } from './components/library/LibraryView';
 import {
@@ -18,6 +20,7 @@ import { InstantStudioView } from './components/studio/InstantStudioView';
 import { WorkshopView } from './components/workshop/WorkshopView';
 import { WorldBibleView } from './components/world/WorldBibleView';
 import { useAtelierStore } from './store/useAtelierStore';
+import { withCatalogCharacters, withCatalogWorlds } from './data/cardCatalog';
 import type { NavTab, StoryBook, StudioSeedDraft, ThemeId } from './types';
 
 const THEME_COLORS: Record<ThemeId, string> = {
@@ -37,7 +40,8 @@ function resolveInitialTab(): NavTab {
     param === 'studio' ||
     param === 'workshop' ||
     param === 'world' ||
-    param === 'library'
+    param === 'library' ||
+    param === 'submissions'
   ) {
     return param;
   }
@@ -55,8 +59,20 @@ export default function App() {
   }, []);
 
   const store = useAtelierStore({ onStorageError: notify });
+  // 내 카드 + 기본 도감 카드 (스튜디오·공방에서 함께 고르고 찾는다)
+  const allCharacters = useMemo(() => withCatalogCharacters(store.characters), [store.characters]);
+  const allWorlds = useMemo(() => withCatalogWorlds(store.worlds), [store.worlds]);
 
-  const [activeTab, setActiveTab] = useState<NavTab>(resolveInitialTab);
+  const [activeTab, setActiveTabState] = useState<NavTab>(resolveInitialTab);
+  // 휴대폰 '쓰기'·'서재' 묶음에서 마지막으로 본 화면
+  const [lastTabInGroup, setLastTabInGroup] = useState<Record<string, NavTab>>({});
+  const [transferOpen, setTransferOpen] = useState(false);
+
+  const setActiveTab = useCallback((tab: NavTab) => {
+    setActiveTabState(tab);
+    setLastTabInGroup((prev) => ({ ...prev, [groupOfTab(tab).id]: tab }));
+    window.scrollTo({ top: 0 });
+  }, []);
   const [selectedWorkshopBookId, setSelectedWorkshopBookId] = useState<
     string | null
   >(null);
@@ -174,6 +190,7 @@ export default function App() {
           <MobileNav
             activeTab={activeTab}
             onSelectTab={setActiveTab}
+            lastTabInGroup={lastTabInGroup}
             onOpenSettings={() => setSettingsOpen(true)}
             onOpenMobileModal={() => setMobileModalOpen(true)}
             theme={store.settings.theme}
@@ -191,6 +208,8 @@ export default function App() {
               </div>
             )}
 
+            <SectionSwitch activeTab={activeTab} onSelectTab={setActiveTab} />
+
             {activeTab === 'home' && (
               <AtelierHome
                 authorName={store.settings.authorName}
@@ -204,6 +223,11 @@ export default function App() {
                 onStartStudioWithSeed={handleStartStudioWithSeed}
                 onOpenBook={handleOpenBook}
                 onEditBook={handleEditInWorkshop}
+                lessonProgress={store.lessonProgress}
+                daily={store.extras.daily}
+                onAddDaily={store.addDailyEntry}
+                onRemoveDaily={store.removeDailyEntry}
+                onNotify={notify}
               />
             )}
 
@@ -214,6 +238,13 @@ export default function App() {
                 onSaveLessonWork={store.saveLessonWork}
                 onStartStudioWithSeed={handleStartStudioWithSeed}
                 onNotify={notify}
+                lessonNotes={store.extras.lessonNotes}
+                graduation={store.extras.graduation}
+                books={store.books}
+                onUpdateLessonNote={store.updateLessonNote}
+                onUpdateGraduation={store.updateGraduation}
+                onSaveBook={store.upsertBook}
+                onOpenInWorkshop={handleEditInWorkshop}
               />
             )}
 
@@ -221,8 +252,8 @@ export default function App() {
               <InstantStudioView
                 settings={store.settings}
                 books={store.books}
-                characters={store.characters}
-                worlds={store.worlds}
+                characters={allCharacters}
+                worlds={allWorlds}
                 seedDraft={studioSeed}
                 onConsumeSeed={() => setStudioSeed(null)}
                 onSaveBook={store.upsertBook}
@@ -235,14 +266,15 @@ export default function App() {
             {activeTab === 'workshop' && (
               <WorkshopView
                 books={store.books}
-                characters={store.characters}
-                worlds={store.worlds}
+                characters={allCharacters}
+                worlds={allWorlds}
                 selectedBookId={selectedWorkshopBookId}
                 settings={store.settings}
                 onSelectBookId={setSelectedWorkshopBookId}
                 onSaveBook={store.upsertBook}
                 onOpenBook={handleOpenBook}
                 onNotify={notify}
+                onNavigate={setActiveTab}
               />
             )}
 
@@ -269,6 +301,17 @@ export default function App() {
                 onDeleteBook={store.removeBook}
                 onStartStudioWithSeed={handleStartStudioWithSeed}
                 onOpenSettings={() => setSettingsOpen(true)}
+                onOpenTransfer={() => setTransferOpen(true)}
+                onNotify={notify}
+              />
+            )}
+
+            {activeTab === 'submissions' && (
+              <SubmissionLogView
+                records={store.extras.submissions}
+                books={store.books}
+                onSave={store.upsertSubmission}
+                onDelete={store.removeSubmission}
                 onNotify={notify}
               />
             )}
@@ -284,6 +327,16 @@ export default function App() {
             onClose={() => setReaderBookId(null)}
             onEditInWorkshop={handleEditInWorkshop}
             onPreparePrint={(layout) => handlePreparePrint(readerBook, layout)}
+          />
+        )}
+
+        {/* 다른 기기에서 원고 받기 */}
+        {transferOpen && (
+          <BookTransferModal
+            books={store.books}
+            onImportBook={store.upsertBook}
+            onClose={() => setTransferOpen(false)}
+            onNotify={notify}
           />
         )}
 

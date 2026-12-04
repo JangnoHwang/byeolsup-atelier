@@ -19,6 +19,7 @@ interface LibraryViewProps {
   onDeleteBook: (bookId: string) => Promise<void>;
   onStartStudioWithSeed: (seed: StudioSeedDraft) => void;
   onOpenSettings: () => void;
+  onOpenTransfer: () => void;
   onNotify: (message: string) => void;
 }
 
@@ -30,6 +31,7 @@ export function LibraryView({
   onDeleteBook,
   onStartStudioWithSeed,
   onOpenSettings,
+  onOpenTransfer,
   onNotify,
 }: LibraryViewProps) {
   const [search, setSearch] = useState('');
@@ -72,6 +74,13 @@ export function LibraryView({
             className="px-3.5 py-2.5 rounded-xl border border-[#E8DFD1] bg-[#FAF6EE] hover:bg-[#F3ECE0] text-xs font-semibold text-[#2F2822] cursor-pointer"
           >
             백업 / 복원
+          </button>
+          <button
+            type="button"
+            onClick={onOpenTransfer}
+            className="px-3.5 py-2.5 rounded-xl border border-[#DDD5EB] bg-[#F0EDF6]/60 hover:bg-[#F0EDF6] text-xs font-semibold text-[#675785] cursor-pointer"
+          >
+            다른 기기에서 원고 받기
           </button>
           <button
             type="button"
