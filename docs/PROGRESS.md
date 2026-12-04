@@ -141,6 +141,14 @@
   - 주소: https://github.com/JangnoHwang/byeolsup-atelier/releases/latest/download/byeolsup-atelier.apk
 - 앱의 '스마트폰 앱 설치' 창 → '안드로이드 앱' 탭에 내려받기 단추가 있다.
 
+## 2026-12-05 — 안드로이드 앱에서 PDF 동화책 저장이 안 되던 문제
+- 원인: Capacitor 안드로이드 WebView는 window.print()를 처리하지 않는다. 그래서 단추를 눌러도 아무 일이 없었다.
+- 고침: 앱 자체 플러그인 `android/app/src/main/java/kr/byeolsup/atelier/AtelierPrintPlugin.java`를 만들어 MainActivity에 등록했다.
+  - WebView.createPrintDocumentAdapter로 안드로이드 인쇄 창을 연다. 프린터를 "PDF로 저장"으로 고르면 PDF가 된다. 웹과 같은 @media print 스타일을 쓴다.
+  - JS 쪽은 `src/services/printService.ts`의 printCurrentPage다. 동화책 PDF와 투고 원고 인쇄 둘 다 이것을 쓴다.
+  - 인쇄 창이 닫히면(onFinish) 투고 원고 인쇄 표시를 지운다.
+- 이 PC에는 Java가 없어서 안드로이드 코드는 GitHub 빌드에서 처음 컴파일된다. 빌드가 실패하면 이 파일부터 본다.
+
 ## 다음 세션 시작점 (2026-12-05 기준)
 - GitHub push는 사용자에게 먼저 묻는다(push하면 Vercel 배포와 APK 빌드가 자동으로 돈다).
 - 남은 후보

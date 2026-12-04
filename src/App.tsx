@@ -21,6 +21,8 @@ import { WorkshopView } from './components/workshop/WorkshopView';
 import { WorldBibleView } from './components/world/WorldBibleView';
 import { useAtelierStore } from './store/useAtelierStore';
 import { withCatalogCharacters, withCatalogWorlds } from './data/cardCatalog';
+import { isNativeApp } from './services/fileExport';
+import { NATIVE_PRINT_HINT, PRINT_FAILED_MESSAGE, printCurrentPage } from './services/printService';
 import type { NavTab, StoryBook, StudioSeedDraft, ThemeId } from './types';
 
 const THEME_COLORS: Record<ThemeId, string> = {
@@ -149,8 +151,9 @@ export default function App() {
   const handlePreparePrint = (book: StoryBook, layout: PrintLayoutMode) => {
     setPrintBook(book);
     setPrintLayout(layout);
+    if (isNativeApp()) notify(NATIVE_PRINT_HINT);
     window.setTimeout(() => {
-      window.print();
+      printCurrentPage(`${book.title || '별숲 동화책'}`).catch(() => notify(PRINT_FAILED_MESSAGE));
     }, 180);
   };
 

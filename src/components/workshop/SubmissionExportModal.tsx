@@ -15,6 +15,7 @@ import {
   manuscriptToWordHtml,
   type ManuscriptDoc,
 } from '../../services/manuscriptFormat';
+import { NATIVE_PRINT_HINT, PRINT_FAILED_MESSAGE, printCurrentPage } from '../../services/printService';
 import type { StoryBook, SubmissionInfo } from '../../types';
 import { fieldClass, ModalShell, primaryBtn, secondaryBtn } from '../common/ModalShell';
 
@@ -61,6 +62,16 @@ export function SubmissionExportModal({
       document.body.classList.remove('printing-manuscript');
       window.removeEventListener('afterprint', cleanup);
     };
+    if (native) {
+      // 안드로이드 인쇄 창이 닫힐 때까지 원고 인쇄 화면을 그대로 둔다
+      onNotify(NATIVE_PRINT_HINT);
+      window.setTimeout(() => {
+        printCurrentPage(`${doc.title}_투고원고`)
+          .catch(() => onNotify(PRINT_FAILED_MESSAGE))
+          .finally(cleanup);
+      }, 120);
+      return;
+    }
     window.addEventListener('afterprint', cleanup);
     window.setTimeout(() => {
       window.print();
@@ -116,8 +127,8 @@ export function SubmissionExportModal({
     >
       {native && (
         <div className="mb-4 rounded-2xl bg-[#FCF4DF] border border-[#EED9A1] px-4 py-3 text-xs text-[#6B4E12] leading-relaxed">
-          휴대폰 앱에서는 인쇄와 파일 저장이 안 될 수 있어요. 「글자로 복사」를 쓰거나, 컴퓨터에서
-          웹 주소(byeolsup-atelier.vercel.app)로 열어 인쇄해 주세요. 원고는 백업 파일로 옮길 수 있어요.
+          휴대폰 앱에서는 「인쇄 · PDF로 저장」을 누르면 안드로이드 인쇄 창이 열려요. 위쪽 프린터를
+          &quot;PDF로 저장&quot;으로 고르면 PDF 파일이 생겨요. Word 파일은 컴퓨터에서 웹 주소(byeolsup-atelier.vercel.app)로 열어 만들어 주세요.
         </div>
       )}
 
