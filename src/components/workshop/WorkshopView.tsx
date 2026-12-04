@@ -195,7 +195,7 @@ export function WorkshopView({
     }
     const next: StoryBook = {
       ...latest,
-      pages: latest.pages.map((p) => (p.id === pageId ? { ...p, imageUrl: url } : p)),
+      pages: latest.pages.map((p) => (p.id === pageId ? { ...p, imageUrl: url, isSketch: false } : p)),
       coverImageUrl: latest.coverImageUrl || url,
     };
     workingRef.current = next;

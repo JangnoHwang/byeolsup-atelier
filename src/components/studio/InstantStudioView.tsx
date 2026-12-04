@@ -36,7 +36,7 @@ function insertPageImage(book: StoryBook, pageId: string, url: string): StoryBoo
   return {
     ...book,
     pages: book.pages.map((p) =>
-      p.id === pageId ? { ...p, imageUrl: url, illustrationStyle: book.artStyle } : p
+      p.id === pageId ? { ...p, imageUrl: url, isSketch: false, illustrationStyle: book.artStyle } : p
     ),
     coverImageUrl: isFirst ? url : book.coverImageUrl || url,
   };
@@ -616,7 +616,7 @@ export function InstantStudioView({
           </div>
         </div>
 
-        {studioError && (
+        {studioError && !draftBook && (
           <div className="rounded-2xl bg-[#F9EAE4] border border-[#D97757] p-4 flex items-start justify-between gap-3 text-xs sm:text-sm text-[#B35638]">
             <div className="flex items-start gap-2.5">
               <AlertCircle className="w-4.5 h-4.5 shrink-0 mt-0.5" />
@@ -695,7 +695,7 @@ export function InstantStudioView({
                 <span>
                   {batchProgress
                     ? `삽화 그리는 중 (${batchProgress.done}/${batchProgress.total})`
-                    : '전체 삽화 새로 그리기'}
+                    : '고른 화풍으로 삽화 모두 그리기'}
                 </span>
               </button>
               <button
@@ -743,6 +743,40 @@ export function InstantStudioView({
             />
           </div>
 
+          {/* 작업대 안 오류 안내 — 그림을 보다가도 바로 보이게 */}
+          {studioError && (
+          <div className="rounded-2xl bg-[#F9EAE4] border border-[#D97757] p-4 flex items-start justify-between gap-3 text-xs sm:text-sm text-[#B35638]">
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="w-4.5 h-4.5 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p className="font-bold">요청 처리 중 안내가 필요해요</p>
+                <p className="leading-relaxed">{studioError}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setStudioError(null)}
+              className="p-1 rounded-lg hover:bg-black/5 cursor-pointer"
+              aria-label="오류 알림 닫기"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+          {/* 임시 스케치 안내 */}
+          {settings.provider !== 'demo' &&
+            draftBook.pages.some((p) => p.isSketch) && (
+              <div className="rounded-2xl bg-[#FCF4DF] border border-[#EED9A1] p-4 text-xs sm:text-sm text-[#6B4E10] leading-relaxed">
+                <p className="font-bold">지금 보이는 그림은 임시 스케치예요.</p>
+                <p>
+                  위의 「고른 화풍으로 삽화 모두 그리기」를 누르면 고르신 화풍으로 AI가 쪽마다 그림을 그려요.
+                  한 쪽만 바꾸려면 그 쪽의 「이 장면 다시 그리기」를 누르세요.
+                  (그림 AI는 Google에 결제를 등록한 키에서만 돼요)
+                </p>
+              </div>
+            )}
+
           {/* 페이지별 카드 */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             {draftBook.pages.map((page) => {
@@ -765,6 +799,13 @@ export function InstantStudioView({
                           삽화 버튼을 눌러 이 장면의 그림을 그려 보세요
                         </div>
                       )}
+                      {settings.provider !== 'demo' &&
+                        page.isSketch &&
+                        !isBusy && (
+                          <span className="absolute bottom-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-[#2F2822]/75 text-xs font-semibold text-white">
+                            임시 스케치
+                          </span>
+                        )}
                       {isBusy && (
                         <div className="absolute inset-0 bg-[#2F2822]/45 flex items-center justify-center text-white text-xs font-semibold gap-2">
                           <Loader2 className="w-4 h-4 animate-spin" />

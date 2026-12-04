@@ -291,9 +291,15 @@ function describeGeminiFailure(
       fatal: true,
     };
   }
-  if (lower.includes('billed') || lower.includes('billing')) {
+  if (
+    lower.includes('billed') ||
+    lower.includes('billing') ||
+    lower.includes('free_tier') ||
+    lower.includes('free tier') ||
+    /limit:\s*0\b/.test(lower)
+  ) {
     return {
-      message: `'${model}' 모델은 Google AI Studio 결제 연결이 필요해요. 다른 모델(gemini-3.8-flash)로 바꾸거나 결제를 연결해 주세요. 그림 AI는 결제를 연결한 키에서만 돼요.`,
+      message: `무료 키로는 '${model}'을(를) 쓸 수 없어요.`,
       fatal: false,
     };
   }
@@ -1064,6 +1070,7 @@ export async function generateFullStory(
       text: p.text?.trim() || '',
       sceneDescription,
       imagePrompt,
+      isSketch: true,
       imageUrl: generateDemoIllustration({
         prompt: `${sceneDescription} ${imagePrompt}`,
         style: input.artStyle,
@@ -1332,7 +1339,15 @@ export async function generateIllustration(params: {
     }
   }
 
-  throw combineErrors(firstError, lastError, '삽화를 만들지 못했어요.');
+  const combined = combineErrors(firstError, lastError, '삽화를 만들지 못했어요.');
+  if (combined.message.includes('무료 키로는')) {
+    throw new Error(
+      '그림을 그리지 못했어요. 지금 AI 키는 무료 키라서 그림 AI를 쓸 수 없어요(글은 무료 키로도 돼요). Google AI Studio에서 결제를 등록하면 고르신 화풍으로 그려져요. 그동안은 임시 스케치를 쓰거나 「내 그림 넣기」로 직접 그린 그림을 넣을 수 있어요.'
+    );
+  }
+  throw new Error(
+    `그림을 그리지 못했어요. ${combined.message} ※ 그림 AI는 Google에 결제를 등록한 키에서만 돼요(무료 키는 글만 돼요). 설정에서 「연결 확인」을 눌러 쓸 수 있는 그림 모델도 확인해 보세요.`
+  );
 }
 
 // --- Manuscript Coaching ---

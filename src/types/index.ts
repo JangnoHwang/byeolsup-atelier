@@ -28,6 +28,8 @@ export interface StoryPage {
   sceneDescription: string;
   imagePrompt: string;
   imageUrl?: string;
+  /** true면 AI 그림이 아니라 앱이 임시로 넣은 스케치 */
+  isSketch?: boolean;
   narrationNote: string;
   illustrationStyle?: ArtStyleId;
 }
