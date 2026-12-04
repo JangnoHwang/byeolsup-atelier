@@ -5,6 +5,10 @@ on:
   push:
     branches: [ main, master ]
 
+# 새 APK를 GitHub Releases에 올려 고정 내려받기 주소를 만든다
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -55,3 +59,19 @@ jobs:
         with:
           name: byeolsup-atelier-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      # 로그인 없이 받는 고정 주소:
+      # https://github.com/JangnoHwang/byeolsup-atelier/releases/latest/download/byeolsup-atelier.apk
+      - name: Rename APK for download
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk byeolsup-atelier.apk
+
+      - name: Publish APK to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: 별숲 아틀리에 앱 1.1.${{ github.run_number }}
+          body: |
+            휴대폰에서 byeolsup-atelier.apk 를 눌러 내려받아 설치하세요.
+            (1.0 버전이 깔려 있으면 한 번만 지우고 설치해야 해요. 지우기 전에 설정 → 작품 전체 글자로 복사로 백업하세요.)
+          files: byeolsup-atelier.apk
+          make_latest: true

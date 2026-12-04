@@ -11,6 +11,11 @@ import {
   X,
 } from 'lucide-react';
 
+/** GitHub Releases의 최신 APK — 빌드할 때마다 자동으로 바뀐다 */
+const APK_DOWNLOAD_URL =
+  'https://github.com/JangnoHwang/byeolsup-atelier/releases/latest/download/byeolsup-atelier.apk';
+const APK_RELEASES_URL = 'https://github.com/JangnoHwang/byeolsup-atelier/releases';
+
 export interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
@@ -194,7 +199,7 @@ export function MobileAppModal({
                 [
                   { id: 'ios', label: '아이폰 (Safari)' },
                   { id: 'android', label: '갤럭시 (Chrome)' },
-                  { id: 'apk', label: '관리자용' },
+                  { id: 'apk', label: '안드로이드 앱' },
                 ] as { id: GuideTab; label: string }[]
               ).map((tab) => (
                 <button
@@ -259,34 +264,37 @@ export function MobileAppModal({
 
             {guideTab === 'apk' && (
               <div className="rounded-2xl border border-[#E8DFD1] bg-[#FFFDF9] p-4 space-y-2.5 text-xs text-[#2F2822]">
-                <p className="font-bold text-sm">
-                  안드로이드 APK 설치 파일 &amp; 무료 클라우드 웹 앱 만들기
+                <p className="font-bold text-sm">안드로이드 앱(APK) 내려받기</p>
+                <a
+                  href={APK_DOWNLOAD_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex items-center justify-center gap-1.5 min-h-11 rounded-xl bg-[#D97757] text-white text-sm font-bold"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>최신 앱 내려받기 (APK)</span>
+                </a>
+                <p className="text-[11px] text-[#8B7B6B] break-all">
+                  주소: {APK_DOWNLOAD_URL}{' '}
+                  <a
+                    href={APK_RELEASES_URL}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-0.5 text-[#D97757] underline font-semibold"
+                  >
+                    지난 버전 목록 <ExternalLink className="w-3 h-3" />
+                  </a>
                 </p>
-                <div className="space-y-2 text-[#6B5E52] leading-relaxed">
-                  <p>
-                    1. <strong>안드로이드 앱 프로젝트(android 폴더)</strong>와{' '}
-                    <strong>자동 APK 만들기 설정(.github/workflows/build-android-apk.yml)</strong>이 이미 프로젝트에 들어 있어요.
-                  </p>
-                  <p>
-                    2. GitHub 저장소에 올리면 <strong>Actions 탭</strong>에서 설치용{' '}
-                    <code className="px-1.5 py-0.5 rounded bg-[#FAF6EE] text-[#2F2822]">
-                      byeolsup-atelier-debug-apk
-                    </code>{' '}
-                    파일을 바로 다운로드할 수 있습니다.
-                  </p>
-                  <p className="flex items-center gap-1">
-                    3. 또는{' '}
-                    <a
-                      href="https://vercel.com"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-0.5 text-[#D97757] underline font-semibold"
-                    >
-                      Vercel <ExternalLink className="w-3 h-3" />
-                    </a>
-                    에 폴더를 올리면 언제 어디서나 접속되는 무료 개인 앱 주소가 즉시 생성됩니다.
-                  </p>
-                </div>
+                <ol className="list-decimal list-inside space-y-1.5 text-[#6B5E52] leading-relaxed">
+                  <li>휴대폰 Chrome이나 삼성 인터넷에서 위 단추를 누르면 바로 내려받아져요.</li>
+                  <li>
+                    내려받은 <strong>byeolsup-atelier.apk</strong>를 눌러 설치해요. &quot;출처를 알 수 없는 앱&quot;을 물으면 허용해 주세요.
+                  </li>
+                  <li>새 버전이 나오면 같은 단추로 받아 덮어 설치하면 돼요. 작품은 그대로 남아요.</li>
+                </ol>
+                <p className="text-[11px] text-[#8A6719] bg-[#FCF4DF] rounded-xl px-3 py-2 leading-relaxed">
+                  &quot;앱이 설치되지 않음&quot;이 나오면: 휴대폰에 예전 1.0 앱이 남아 있어서예요. 예전 앱에서 작품을 먼저 옮겨 두고, 예전 앱을 한 번만 지운 뒤 다시 설치하세요. 그다음부터는 덮어 설치돼요.
+                </p>
               </div>
             )}
           </section>
