@@ -6,6 +6,8 @@ def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
 def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
+// GitHub Actions 실행 번호 (이 PC에서 만들 때는 0)
+def ciRunNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "0").toInteger()
 
 android {
     namespace = "kr.byeolsup.atelier"
@@ -14,8 +16,8 @@ android {
         applicationId "kr.byeolsup.atelier"
         minSdkVersion rootProject.ext.minSdkVersion
         // GitHub Actions에서 만들 때마다 번호가 올라가서 덮어 설치(업데이트)가 됨
-        versionCode ((System.getenv("GITHUB_RUN_NUMBER") ?: "1") as Integer) + 1
-        versionName "1.1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
+        versionCode ciRunNumber + 1
+        versionName "1.1.${ciRunNumber}"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
