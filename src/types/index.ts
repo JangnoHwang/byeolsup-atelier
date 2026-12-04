@@ -204,6 +204,9 @@ export interface AuthorSettings {
   defaultArtStyle: ArtStyleId;
   provider: AIProviderMode;
   geminiApiKey: string;
+  geminiUseFamilyProxy: boolean;
+  familyPin: string;
+  familyProxyBaseUrl: string;
   geminiTextModel: string;
   geminiImageModel: string;
   openaiApiKey: string;

@@ -26,6 +26,9 @@ export const DEFAULT_SETTINGS: AuthorSettings = {
   defaultArtStyle: 'watercolor',
   provider: 'demo',
   geminiApiKey: '',
+  geminiUseFamilyProxy: false,
+  familyPin: '',
+  familyProxyBaseUrl: '',
   geminiTextModel: 'gemini-2.5-flash',
   geminiImageModel: 'gemini-2.5-flash-image',
   openaiApiKey: '',
@@ -309,6 +312,18 @@ function sanitizeSettings(raw: unknown): AuthorSettings {
       typeof src.geminiApiKey === 'string'
         ? src.geminiApiKey
         : DEFAULT_SETTINGS.geminiApiKey,
+    geminiUseFamilyProxy:
+      typeof src.geminiUseFamilyProxy === 'boolean'
+        ? src.geminiUseFamilyProxy
+        : DEFAULT_SETTINGS.geminiUseFamilyProxy,
+    familyPin:
+      typeof src.familyPin === 'string'
+        ? src.familyPin
+        : DEFAULT_SETTINGS.familyPin,
+    familyProxyBaseUrl:
+      typeof src.familyProxyBaseUrl === 'string'
+        ? src.familyProxyBaseUrl
+        : DEFAULT_SETTINGS.familyProxyBaseUrl,
     geminiTextModel:
       typeof src.geminiTextModel === 'string' && src.geminiTextModel.trim()
         ? src.geminiTextModel

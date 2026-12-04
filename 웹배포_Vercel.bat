@@ -1,10 +1,7 @@
 @echo off
-chcp 65001 > nul
 cd /d "%~dp0"
 echo ============================================================
-echo   별숲 아틀리에 — Vercel 무료 웹 앱 배포 도우미
-echo   처음 1회만 로그인하면 영구 HTTPS 주소가 발급되어
-echo   와이프분 아이폰/갤럭시 어디서나 앱처럼 설치해 쓸 수 있습니다!
+echo   Byeolsup Atelier - Vercel Production Deploy
 echo ============================================================
 call npx.cmd vercel --prod
 pause

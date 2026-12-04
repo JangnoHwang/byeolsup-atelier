@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  AlertCircle,
   BookOpen,
   CheckSquare,
   Feather,
@@ -17,6 +18,7 @@ import {
   Square,
   Trash2,
   Wand2,
+  X,
 } from 'lucide-react';
 import { AGE_GROUP_META, ART_STYLE_PRESETS } from '../../data/artStyles';
 import {
@@ -103,6 +105,7 @@ export function WorkshopView({
   const [coachingBusy, setCoachingBusy] = useState(false);
   const [illustBusy, setIllustBusy] = useState(false);
   const [isSpeakingPage, setIsSpeakingPage] = useState(false);
+  const [workshopError, setWorkshopError] = useState<string | null>(null);
   const [mobilePane, setMobilePane] = useState<'editor' | 'pages' | 'assistant'>(
     'editor'
   );
@@ -283,6 +286,7 @@ export function WorkshopView({
       onNotify('코칭을 받을 본문을 한 줄 이상 적어 주세요.');
       return;
     }
+    setWorkshopError(null);
     setCoachingBusy(true);
     setRightTab('coaching');
     try {
@@ -300,9 +304,10 @@ export function WorkshopView({
       setCoaching(res);
       onNotify('아동문학 수석 편집자의 코칭 리포트가 도착했어요!');
     } catch (err) {
-      onNotify(
-        err instanceof Error ? err.message : '코칭 요청 중 오류가 발생했어요.'
-      );
+      const msg =
+        err instanceof Error ? err.message : '코칭 요청 중 오류가 발생했어요.';
+      setWorkshopError(msg);
+      onNotify(msg);
     } finally {
       setCoachingBusy(false);
     }
@@ -315,6 +320,7 @@ export function WorkshopView({
   };
 
   const handleGeneratePageArt = async () => {
+    setWorkshopError(null);
     setIllustBusy(true);
     try {
       const prompt =
@@ -338,9 +344,10 @@ export function WorkshopView({
       setWorkingBook(saved);
       onNotify(`${currentPage.pageNumber}쪽 삽화를 그려 넣었어요!`);
     } catch (err) {
-      onNotify(
-        err instanceof Error ? err.message : '삽화 생성에 실패했어요.'
-      );
+      const msg =
+        err instanceof Error ? err.message : '삽화 생성에 실패했어요.';
+      setWorkshopError(msg);
+      onNotify(msg);
     } finally {
       setIllustBusy(false);
     }
@@ -463,6 +470,24 @@ export function WorkshopView({
           </button>
         </div>
       </div>
+
+      {/* 상세 오류 안내 배너 */}
+      {workshopError && (
+        <div className="rounded-2xl bg-[#F9EAE4] border border-[#D97757] p-4 flex items-start justify-between gap-3 text-xs sm:text-sm text-[#B35638]">
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="w-4.5 h-4.5 shrink-0 mt-0.5" />
+            <p className="leading-relaxed">{workshopError}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setWorkshopError(null)}
+            className="p-1 rounded-lg hover:bg-black/5 cursor-pointer"
+            aria-label="오류 알림 닫기"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* 모바일 전용 3단 전환 세그먼트 */}
       {!focusMode && (

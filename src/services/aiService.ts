@@ -72,17 +72,31 @@ function stripMarkdownCodeFence(raw: string): string {
 
 function parseJsonSafely<T>(rawText: string): T {
   const cleaned = stripMarkdownCodeFence(rawText);
-  try {
-    return JSON.parse(cleaned) as T;
-  } catch {
-    // 응답 앞뒤에 설명 문구가 섞였을 때 가장 바깥쪽 JSON 객체 추출
-    const start = cleaned.indexOf('{');
-    const end = cleaned.lastIndexOf('}');
-    if (start !== -1 && end > start) {
-      return JSON.parse(cleaned.slice(start, end + 1)) as T;
+  const tryParse = (candidate: string): T | null => {
+    try {
+      return JSON.parse(candidate) as T;
+    } catch {
+      // 가끔 포함되는 trailing comma 완화
+      try {
+        const noTrailing = candidate.replace(/,\s*([}\]])/g, '$1');
+        return JSON.parse(noTrailing) as T;
+      } catch {
+        return null;
+      }
     }
-    throw new Error('AI 응답을 JSON으로 해석하지 못했습니다. 다시 시도해 주세요.');
+  };
+
+  const direct = tryParse(cleaned);
+  if (direct !== null) return direct;
+
+  // 응답 앞뒤에 설명 문구나 thinking 잔여물이 섞였을 때 가장 바깥쪽 JSON 객체 추출
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start !== -1 && end > start) {
+    const extracted = tryParse(cleaned.slice(start, end + 1));
+    if (extracted !== null) return extracted;
   }
+  throw new Error('AI가 반환한 동화 데이터를 해석하지 못했습니다. 다른 모델(예: gemini-2.5-flash)을 선택하거나 다시 시도해 주세요.');
 }
 
 function buildGeminiCandidateModels(primary: string, fallbacks: string[]): string[] {
@@ -96,8 +110,119 @@ function buildGeminiCandidateModels(primary: string, fallbacks: string[]): strin
   return list;
 }
 
-function isAuthErrorStatus(status: number): boolean {
-  return status === 400 || status === 401 || status === 403;
+const DEFAULT_FAMILY_PROXY_ORIGIN = 'https://byeolsup-atelier.vercel.app';
+
+export function resolveFamilyProxyUrl(settings: Pick<AuthorSettings, 'familyProxyBaseUrl'>): string {
+  const custom = settings.familyProxyBaseUrl.trim().replace(/\/+$/, '');
+  if (custom) {
+    return `${custom}/api/gemini`;
+  }
+  if (typeof window !== 'undefined') {
+    const { protocol, hostname } = window.location;
+    // Vercel HTTPS 배포 환경에서는 동일 오리진 /api/gemini 사용
+    if (
+      (protocol === 'https:' || protocol === 'http:') &&
+      hostname !== 'localhost' &&
+      hostname !== '127.0.0.1' &&
+      !hostname.startsWith('192.168.') &&
+      !hostname.startsWith('10.')
+    ) {
+      return '/api/gemini';
+    }
+  }
+  // Capacitor 앱 또는 로컬 PC에서는 배포된 Vercel 프록시 호출
+  return `${DEFAULT_FAMILY_PROXY_ORIGIN}/api/gemini`;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function extractGeminiErrorDetail(errBody: string): string {
+  if (!errBody) return '';
+  try {
+    const parsed = JSON.parse(errBody) as { error?: { message?: string } };
+    if (parsed.error?.message) return parsed.error.message;
+  } catch {
+    // ignore non-json error body
+  }
+  return errBody.slice(0, 180);
+}
+
+function formatGeminiFailureMessage(
+  model: string,
+  status: number,
+  detail: string,
+  isProxy: boolean
+): string {
+  const lower = detail.toLowerCase();
+  if (isProxy && status === 503) {
+    return detail || '가족 공용 서버에 GEMINI_API_KEY 또는 FAMILY_PIN이 아직 설정되지 않았습니다.';
+  }
+  if (isProxy && status === 401) {
+    return detail || '가족 비밀번호(PIN)가 일치하지 않습니다. 설정에서 다시 확인해 주세요.';
+  }
+  if (status === 401 || status === 403) {
+    return 'Gemini API 키가 유효하지 않거나 권한이 없습니다. 설정에서 키를 확인해 주세요.';
+  }
+  if (lower.includes('billed') || lower.includes('billing')) {
+    return `선택하신 '${model}' 모델은 Google AI Studio 결제(Billing) 연결이 필요합니다. 무료 추천 모델(gemini-2.5-flash)로 바꾸거나 결제를 연결해 주세요.`;
+  }
+  if (status === 429 || lower.includes('quota') || lower.includes('resource_exhausted')) {
+    return `잠시 사용량 한도에 도달했습니다 (${model}). 1분 정도 후 다시 시도하거나 'gemini-2.5-flash' 모델을 선택해 주세요.`;
+  }
+  if (status === 404 || lower.includes('not found') || lower.includes('not supported')) {
+    return `현재 API 키로 '${model}' 모델을 호출할 수 없습니다. 설정에서 [연결 테스트] 후 목록에 있는 모델을 선택해 주세요.`;
+  }
+  return `Gemini 요청 실패 (${model}, HTTP ${status})${detail ? `: ${detail.slice(0, 160)}` : ''}`;
+}
+
+async function performGeminiFetch(params: {
+  action: 'models' | 'generateContent' | 'predict';
+  model?: string;
+  payload?: unknown;
+  settings: AuthorSettings;
+}): Promise<Response> {
+  const { action, model, payload, settings } = params;
+
+  if (settings.geminiUseFamilyProxy) {
+    const pin = settings.familyPin.trim();
+    if (!pin) {
+      throw new Error('가족 공용 모드가 켜져 있습니다. 설정에서 가족 비밀번호(PIN)를 입력해 주세요.');
+    }
+    const proxyUrl = resolveFamilyProxyUrl(settings);
+    return fetch(proxyUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Family-Pin': pin,
+      },
+      body: JSON.stringify({ action, model, payload }),
+    });
+  }
+
+  const apiKey = settings.geminiApiKey.trim();
+  if (!apiKey) {
+    throw new Error(
+      'Gemini API 키가 설정되어 있지 않습니다. 설정에서 키를 입력하거나 가족 공용 모드(PIN) / 데모 모드를 이용해 주세요.'
+    );
+  }
+
+  if (action === 'models') {
+    return fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`
+    );
+  }
+
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    model ?? ''
+  )}:${action}?key=${encodeURIComponent(apiKey)}`;
+
+  return fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload ?? {}),
+  });
 }
 
 async function callGeminiText(
@@ -105,11 +230,6 @@ async function callGeminiText(
   settings: AuthorSettings,
   jsonMode: boolean
 ): Promise<string> {
-  const apiKey = settings.geminiApiKey.trim();
-  if (!apiKey) {
-    throw new Error('Gemini API 키가 설정되어 있지 않습니다. 설정에서 키를 입력하거나 데모 모드를 이용해 주세요.');
-  }
-
   const candidateModels = buildGeminiCandidateModels(settings.geminiTextModel, [
     'gemini-2.5-flash',
     'gemini-2.0-flash',
@@ -118,62 +238,108 @@ async function callGeminiText(
   let lastError: Error | null = null;
 
   for (const model of candidateModels) {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      model
-    )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const attemptModes = jsonMode ? [true, false] : [false];
 
-    const generationConfig: Record<string, unknown> = {
-      temperature: 0.85,
-    };
-    if (jsonMode) {
-      generationConfig.responseMimeType = 'application/json';
-    }
-
-    try {
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig,
-        }),
-      });
-
-      if (!response.ok) {
-        const errBody = await response.text().catch(() => '');
-        const msg = `Gemini 요청 실패 (${model}, HTTP ${response.status})${
-          errBody ? `: ${errBody.slice(0, 180)}` : ''
-        }`;
-        if (response.status === 401 || response.status === 403) {
-          throw new Error('Gemini API 키가 유효하지 않거나 권한이 없습니다.');
-        }
-        lastError = new Error(msg);
-        continue;
+    for (const useJsonMime of attemptModes) {
+      const generationConfig: Record<string, unknown> = {
+        temperature: 0.85,
+        maxOutputTokens: 8192,
+      };
+      if (useJsonMime) {
+        generationConfig.responseMimeType = 'application/json';
       }
 
-      const data = (await response.json()) as {
-        candidates?: Array<{
-          content?: { parts?: Array<{ text?: string }> };
-        }>;
+      const payload = {
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig,
       };
 
-      const text =
-        data.candidates?.[0]?.content?.parts
-          ?.map((p) => p.text ?? '')
-          .join('')
-          .trim() ?? '';
+      for (let retry = 0; retry < 2; retry += 1) {
+        try {
+          const response = await performGeminiFetch({
+            action: 'generateContent',
+            model,
+            payload,
+            settings,
+          });
 
-      if (!text) {
-        lastError = new Error(`Gemini(${model})가 빈 응답을 반환했습니다.`);
-        continue;
+          if (!response.ok) {
+            const errBody = await response.text().catch(() => '');
+            const detail = extractGeminiErrorDetail(errBody);
+            const friendlyMsg = formatGeminiFailureMessage(
+              model,
+              response.status,
+              detail,
+              settings.geminiUseFamilyProxy
+            );
+
+            // PIN 오류·서버 미설정·API 키 오류는 즉시 중단
+            if (
+              response.status === 401 ||
+              response.status === 403 ||
+              (settings.geminiUseFamilyProxy && response.status === 503)
+            ) {
+              throw new Error(friendlyMsg);
+            }
+
+            // 일시적 429 한도 초과 시 1.8초 후 1회 재시도
+            if (response.status === 429 && retry === 0) {
+              await sleep(1800);
+              continue;
+            }
+
+            lastError = new Error(friendlyMsg);
+            // 400이고 jsonMime 중이었다면 jsonMime 빼고 동일 모델 재시도
+            if (response.status === 400 && useJsonMime) {
+              break;
+            }
+            // 그 외 실패는 다음 모델로 폴백
+            break;
+          }
+
+          const data = (await response.json()) as {
+            candidates?: Array<{
+              content?: {
+                parts?: Array<{ text?: string; thought?: boolean }>;
+              };
+            }>;
+          };
+
+          // Gemini 2.5/3 Thinking 모델의 내부 추론(thought: true) 파트를 반드시 제외하고 본문만 추출
+          const parts = data.candidates?.[0]?.content?.parts ?? [];
+          const nonThoughtText = parts
+            .filter((p) => p.thought !== true && typeof p.text === 'string')
+            .map((p) => p.text ?? '')
+            .join('')
+            .trim();
+
+          const fallbackText =
+            nonThoughtText ||
+            parts
+              .map((p) => p.text ?? '')
+              .join('')
+              .trim();
+
+          if (!fallbackText) {
+            lastError = new Error(`Gemini(${model})가 빈 응답을 반환했습니다.`);
+            break;
+          }
+          return fallbackText;
+        } catch (error) {
+          const errObj =
+            error instanceof Error ? error : new Error('Gemini 네트워크 오류');
+          if (
+            errObj.message.includes('유효하지 않') ||
+            errObj.message.includes('비밀번호') ||
+            errObj.message.includes('설정되어 있지 않') ||
+            errObj.message.includes('아직 설정되지')
+          ) {
+            throw errObj;
+          }
+          lastError = errObj;
+          break;
+        }
       }
-      return text;
-    } catch (error) {
-      const errObj = error instanceof Error ? error : new Error('Gemini 네트워크 오류');
-      if (errObj.message.includes('유효하지 않거나')) {
-        throw errObj;
-      }
-      lastError = errObj;
     }
   }
 
@@ -757,38 +923,34 @@ export async function generateFullStory(
 async function callGeminiImageModel(
   model: string,
   prompt: string,
-  apiKey: string
+  settings: AuthorSettings
 ): Promise<string> {
   const isImagen = model.toLowerCase().includes('imagen');
 
   if (isImagen) {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      model
-    )}:predict?key=${encodeURIComponent(apiKey)}`;
-
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    const response = await performGeminiFetch({
+      action: 'predict',
+      model,
+      payload: {
         instances: [{ prompt }],
         parameters: {
           sampleCount: 1,
           aspectRatio: '4:3',
         },
-      }),
+      },
+      settings,
     });
 
     if (!response.ok) {
       const errText = await response.text().catch(() => '');
-      const err = new Error(
-        `Imagen 요청 실패 (${model}, HTTP ${response.status})${
-          errText ? `: ${errText.slice(0, 160)}` : ''
-        }`
+      throw new Error(
+        formatGeminiFailureMessage(
+          model,
+          response.status,
+          extractGeminiErrorDetail(errText),
+          settings.geminiUseFamilyProxy
+        )
       );
-      if (isAuthErrorStatus(response.status) && response.status !== 400) {
-        throw err;
-      }
-      throw err;
     }
 
     const data = (await response.json()) as {
@@ -806,54 +968,67 @@ async function callGeminiImageModel(
     return `data:${mime};base64,${prediction.bytesBase64Encoded}`;
   }
 
-  // Gemini 네이티브 이미지 생성 모델 (예: gemini-2.5-flash-image)
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    model
-  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  // Gemini 네이티브 이미지 생성 모델 (예: gemini-2.5-flash-image, gemini-3-pro-image-preview)
+  const modalityVariants: string[][] = [['IMAGE', 'TEXT'], ['IMAGE']];
+  let lastNativeErr: Error | null = null;
 
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: {
-        responseModalities: ['IMAGE', 'TEXT'],
+  for (const modalities of modalityVariants) {
+    const response = await performGeminiFetch({
+      action: 'generateContent',
+      model,
+      payload: {
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: {
+          responseModalities: modalities,
+        },
       },
-    }),
-  });
+      settings,
+    });
 
-  if (!response.ok) {
-    const errText = await response.text().catch(() => '');
-    throw new Error(
-      `Gemini 이미지 요청 실패 (${model}, HTTP ${response.status})${
-        errText ? `: ${errText.slice(0, 160)}` : ''
-      }`
-    );
-  }
-
-  const data = (await response.json()) as {
-    candidates?: Array<{
-      content?: {
-        parts?: Array<{
-          inlineData?: { mimeType?: string; data?: string };
-          inline_data?: { mime_type?: string; data?: string };
-        }>;
-      };
-    }>;
-  };
-
-  const parts = data.candidates?.[0]?.content?.parts ?? [];
-  for (const part of parts) {
-    const inline = part.inlineData ?? part.inline_data;
-    const base64 = inline?.data;
-    if (base64) {
-      const mimeType =
-        part.inlineData?.mimeType ?? part.inline_data?.mime_type ?? 'image/png';
-      return `data:${mimeType};base64,${base64}`;
+    if (!response.ok) {
+      const errText = await response.text().catch(() => '');
+      const friendly = formatGeminiFailureMessage(
+        model,
+        response.status,
+        extractGeminiErrorDetail(errText),
+        settings.geminiUseFamilyProxy
+      );
+      lastNativeErr = new Error(friendly);
+      if (response.status === 400 && modalities.length === 2) {
+        continue;
+      }
+      throw lastNativeErr;
     }
+
+    const data = (await response.json()) as {
+      candidates?: Array<{
+        content?: {
+          parts?: Array<{
+            thought?: boolean;
+            inlineData?: { mimeType?: string; data?: string };
+            inline_data?: { mime_type?: string; data?: string };
+          }>;
+        };
+      }>;
+    };
+
+    const parts = data.candidates?.[0]?.content?.parts ?? [];
+    for (const part of parts) {
+      if (part.thought === true) continue;
+      const inline = part.inlineData ?? part.inline_data;
+      const base64 = inline?.data;
+      if (base64) {
+        const mimeType =
+          part.inlineData?.mimeType ?? part.inline_data?.mime_type ?? 'image/png';
+        return `data:${mimeType};base64,${base64}`;
+      }
+    }
+
+    lastNativeErr = new Error(`Gemini(${model}) 응답에서 이미지 데이터를 찾지 못했습니다.`);
+    break;
   }
 
-  throw new Error(`Gemini(${model}) 응답에서 inlineData 이미지를 찾지 못했습니다.`);
+  throw lastNativeErr ?? new Error(`Gemini(${model}) 삽화 생성에 실패했습니다.`);
 }
 
 async function callOpenAiImage(
@@ -944,10 +1119,12 @@ export async function generateIllustration(params: {
     return callOpenAiImage(fullPrompt, settings);
   }
 
-  // Gemini 멀티모델 폴백
-  const apiKey = settings.geminiApiKey.trim();
-  if (!apiKey) {
+  // Gemini 멀티모델 폴백 (직접 키 또는 가족 공용 프록시)
+  if (!settings.geminiUseFamilyProxy && !settings.geminiApiKey.trim()) {
     throw new Error('Gemini API 키가 설정되어 있지 않습니다.');
+  }
+  if (settings.geminiUseFamilyProxy && !settings.familyPin.trim()) {
+    throw new Error('가족 비밀번호(PIN)가 설정되어 있지 않습니다.');
   }
 
   const candidateImageModels = buildGeminiCandidateModels(
@@ -958,15 +1135,17 @@ export async function generateIllustration(params: {
   let lastError: Error | null = null;
   for (const model of candidateImageModels) {
     try {
-      return await callGeminiImageModel(model, fullPrompt, apiKey);
+      return await callGeminiImageModel(model, fullPrompt, settings);
     } catch (error) {
       const errObj =
         error instanceof Error ? error : new Error('Gemini 이미지 생성 오류');
       if (
-        errObj.message.includes('HTTP 401') ||
-        errObj.message.includes('HTTP 403')
+        errObj.message.includes('유효하지 않') ||
+        errObj.message.includes('비밀번호') ||
+        errObj.message.includes('설정되어 있지 않') ||
+        errObj.message.includes('아직 설정되지')
       ) {
-        throw new Error('Gemini API 키 권한을 확인해 주세요.');
+        throw errObj;
       }
       lastError = errObj;
     }
@@ -1304,6 +1483,64 @@ export async function fetchAvailableGeminiModels(
   }
   const data = (await response.json()) as { models?: unknown[] };
   return classifyGeminiModels(Array.isArray(data.models) ? data.models : []);
+}
+
+export async function testFamilyProxyConnection(
+  familyPin: string,
+  familyProxyBaseUrl = ''
+): Promise<{
+  ok: boolean;
+  message: string;
+  discoveredModels?: DiscoveredGeminiModels;
+}> {
+  const pin = familyPin.trim();
+  if (!pin) {
+    return {
+      ok: false,
+      message: '가족 비밀번호(PIN)를 먼저 입력해 주세요.',
+    };
+  }
+
+  const url = resolveFamilyProxyUrl({ familyProxyBaseUrl });
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Family-Pin': pin,
+      },
+      body: JSON.stringify({ action: 'models' }),
+    });
+
+    const data = (await response.json().catch(() => ({}))) as {
+      models?: unknown[];
+      error?: { message?: string };
+    };
+
+    if (response.ok) {
+      const rawList = Array.isArray(data.models) ? data.models : [];
+      const discoveredModels = classifyGeminiModels(rawList);
+      return {
+        ok: true,
+        message: `가족 공용 서버 연결 성공! (키 입력 없이 텍스트 ${discoveredModels.textModels.length}개 · 삽화 ${discoveredModels.imageModels.length}개 모델 사용 가능)`,
+        discoveredModels,
+      };
+    }
+
+    return {
+      ok: false,
+      message:
+        data.error?.message ||
+        `가족 공용 서버 확인 실패 (HTTP ${response.status})`,
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      message: `가족 공용 서버에 연결하지 못했습니다: ${
+        error instanceof Error ? error.message : '네트워크 오류'
+      }`,
+    };
+  }
 }
 
 // --- API Key Connection Test ---

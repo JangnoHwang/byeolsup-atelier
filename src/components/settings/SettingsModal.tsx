@@ -5,6 +5,7 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  Lock,
   RefreshCw,
   RotateCcw,
   Sparkles,
@@ -15,6 +16,7 @@ import {
 import { AGE_GROUP_META, ART_STYLE_PRESETS } from '../../data/artStyles';
 import {
   testApiConnection,
+  testFamilyProxyConnection,
   type DiscoveredGeminiModels,
 } from '../../services/aiService';
 import type { AIProviderMode, AgeGroup, ArtStyleId, AuthorSettings, ThemeId } from '../../types';
@@ -81,6 +83,7 @@ export function SettingsModal({
   onNotify,
 }: SettingsModalProps) {
   const [showGeminiKey, setShowGeminiKey] = useState(false);
+  const [showFamilyPin, setShowFamilyPin] = useState(false);
   const [showOpenaiKey, setShowOpenaiKey] = useState(false);
   const [testingProvider, setTestingProvider] = useState<'gemini' | 'openai' | null>(null);
   const [testResult, setTestResult] = useState<{
@@ -95,9 +98,22 @@ export function SettingsModal({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleTest = async (provider: 'gemini' | 'openai') => {
-    const key = provider === 'gemini' ? settings.geminiApiKey : settings.openaiApiKey;
     setTestingProvider(provider);
     setTestResult(null);
+    if (provider === 'gemini' && settings.geminiUseFamilyProxy) {
+      const res = await testFamilyProxyConnection(
+        settings.familyPin,
+        settings.familyProxyBaseUrl
+      );
+      setTestResult({ provider: 'gemini', ok: res.ok, message: res.message });
+      if (res.ok && res.discoveredModels) {
+        setDiscoveredGemini(res.discoveredModels);
+      }
+      setTestingProvider(null);
+      return;
+    }
+
+    const key = provider === 'gemini' ? settings.geminiApiKey : settings.openaiApiKey;
     const res = await testApiConnection(provider, key);
     setTestResult({ provider, ok: res.ok, message: res.message });
     if (provider === 'gemini' && res.ok && res.discoveredModels) {
@@ -324,7 +340,7 @@ export function SettingsModal({
 
           {/* Gemini 설정 */}
           <section className="rounded-2xl border border-[#E8DFD1] bg-[#FAF6EE]/70 p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="text-sm font-bold text-[#2F2822]">Google Gemini 설정</h4>
               <a
                 href="https://aistudio.google.com/apikey"
@@ -335,33 +351,120 @@ export function SettingsModal({
                 Google AI Studio에서 키 발급받기 ↗
               </a>
             </div>
-            <div className="flex gap-2">
-              <div className="relative flex-1">
-                <input
-                  type={showGeminiKey ? 'text' : 'password'}
-                  value={settings.geminiApiKey}
-                  onChange={(e) => onUpdateSettings({ geminiApiKey: e.target.value })}
-                  placeholder="AIzaSy... 형태의 Gemini API 키 입력"
-                  className="w-full rounded-xl border border-[#E8DFD1] bg-[#FFFDF9] px-3 py-2 pr-10 text-sm text-[#2F2822]"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowGeminiKey((v) => !v)}
-                  className="absolute right-2.5 top-2.5 text-[#8B7B6B] cursor-pointer"
-                  aria-label="Gemini API 키 표시 전환"
-                >
-                  {showGeminiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
+
+            {/* 연결 방식 전환: 가족 공용 서버 vs 직접 API 키 */}
+            <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#FFFDF9] border border-[#E8DFD1]">
               <button
                 type="button"
-                onClick={() => handleTest('gemini')}
-                disabled={testingProvider === 'gemini'}
-                className="px-3.5 py-2 rounded-xl bg-[#6E8B74] hover:bg-[#5B7660] text-white text-xs font-semibold cursor-pointer shrink-0 disabled:opacity-50"
+                onClick={() => {
+                  onUpdateSettings({ geminiUseFamilyProxy: true });
+                  setTestResult(null);
+                }}
+                className={`py-2 px-3 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                  settings.geminiUseFamilyProxy
+                    ? 'bg-[#6E8B74] text-white'
+                    : 'text-[#6B5E52] hover:text-[#2F2822]'
+                }`}
               >
-                {testingProvider === 'gemini' ? '확인 중...' : '연결 테스트'}
+                가족 공용 서버 (PIN만 입력)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onUpdateSettings({ geminiUseFamilyProxy: false });
+                  setTestResult(null);
+                }}
+                className={`py-2 px-3 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                  !settings.geminiUseFamilyProxy
+                    ? 'bg-[#D97757] text-white'
+                    : 'text-[#6B5E52] hover:text-[#2F2822]'
+                }`}
+              >
+                API 키 직접 입력
               </button>
             </div>
+
+            {settings.geminiUseFamilyProxy ? (
+              <div className="space-y-2.5 rounded-xl bg-[#FFFDF9] border border-[#C9DEC9] p-3.5">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-[#3C5B42]">
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>가족 공용 비밀번호(PIN) 입력 — 와이프 폰은 이것만 넣으면 끝!</span>
+                </div>
+                <div className="flex gap-2">
+                  <div className="relative flex-1">
+                    <input
+                      type={showFamilyPin ? 'text' : 'password'}
+                      value={settings.familyPin}
+                      onChange={(e) => onUpdateSettings({ familyPin: e.target.value })}
+                      placeholder="가족 비밀번호 입력 (예: 1234)"
+                      className="w-full rounded-xl border border-[#E8DFD1] bg-[#FAF6EE] px-3 py-2 pr-10 text-sm text-[#2F2822]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowFamilyPin((v) => !v)}
+                      className="absolute right-2.5 top-2.5 text-[#8B7B6B] cursor-pointer"
+                      aria-label="가족 비밀번호 표시 전환"
+                    >
+                      {showFamilyPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleTest('gemini')}
+                    disabled={testingProvider === 'gemini'}
+                    className="px-3.5 py-2 rounded-xl bg-[#6E8B74] hover:bg-[#5B7660] text-white text-xs font-semibold cursor-pointer shrink-0 disabled:opacity-50"
+                  >
+                    {testingProvider === 'gemini' ? '확인 중...' : 'PIN 확인'}
+                  </button>
+                </div>
+                <label className="block space-y-1">
+                  <span className="text-[11px] text-[#6B5E52]">
+                    공용 서버 주소 (비워두면 기본 https://byeolsup-atelier.vercel.app 자동 연결)
+                  </span>
+                  <input
+                    type="text"
+                    value={settings.familyProxyBaseUrl}
+                    onChange={(e) =>
+                      onUpdateSettings({ familyProxyBaseUrl: e.target.value })
+                    }
+                    placeholder="https://byeolsup-atelier.vercel.app"
+                    className="w-full rounded-xl border border-[#E8DFD1] bg-[#FAF6EE] px-3 py-1.5 text-xs text-[#2F2822]"
+                  />
+                </label>
+                <p className="text-[11px] text-[#44634A] leading-relaxed">
+                  Vercel 프로젝트의 <strong>Settings → Environment Variables</strong>에{' '}
+                  <code>GEMINI_API_KEY</code>와 <code>FAMILY_PIN</code>을 한 번만 등록해 두면, 와이프분 폰(웹·APK)에서는 API 키 없이 PIN만으로 바로 사용됩니다.
+                </p>
+              </div>
+            ) : (
+              <div className="flex gap-2">
+                <div className="relative flex-1">
+                  <input
+                    type={showGeminiKey ? 'text' : 'password'}
+                    value={settings.geminiApiKey}
+                    onChange={(e) => onUpdateSettings({ geminiApiKey: e.target.value })}
+                    placeholder="AIzaSy... 형태의 Gemini API 키 입력"
+                    className="w-full rounded-xl border border-[#E8DFD1] bg-[#FFFDF9] px-3 py-2 pr-10 text-sm text-[#2F2822]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowGeminiKey((v) => !v)}
+                    className="absolute right-2.5 top-2.5 text-[#8B7B6B] cursor-pointer"
+                    aria-label="Gemini API 키 표시 전환"
+                  >
+                    {showGeminiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleTest('gemini')}
+                  disabled={testingProvider === 'gemini'}
+                  className="px-3.5 py-2 rounded-xl bg-[#6E8B74] hover:bg-[#5B7660] text-white text-xs font-semibold cursor-pointer shrink-0 disabled:opacity-50"
+                >
+                  {testingProvider === 'gemini' ? '확인 중...' : '연결 테스트'}
+                </button>
+              </div>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {/* 텍스트 모델 선택 */}
               <div className="space-y-1.5">

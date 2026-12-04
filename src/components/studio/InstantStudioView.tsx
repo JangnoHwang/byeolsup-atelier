@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  AlertCircle,
   BookOpen,
   Feather,
   ImagePlus,
@@ -11,6 +12,7 @@ import {
   Sparkles,
   Trash2,
   Wand2,
+  X,
 } from 'lucide-react';
 import { AGE_GROUP_META, ART_STYLE_PRESETS } from '../../data/artStyles';
 import { DAILY_PROMPTS } from '../../data/expressions';
@@ -88,6 +90,7 @@ export function InstantStudioView({
     total: number;
   } | null>(null);
   const [loadingPageId, setLoadingPageId] = useState<string | null>(null);
+  const [studioError, setStudioError] = useState<string | null>(null);
 
   // 아카데미·홈·카드집·서재에서 넘어온 시드 적용
   useEffect(() => {
@@ -132,6 +135,7 @@ export function InstantStudioView({
       return;
     }
 
+    setStudioError(null);
     setIsGeneratingStory(true);
     try {
       const selectedCharacters = characters.filter((c) =>
@@ -164,11 +168,12 @@ export function InstantStudioView({
           : `‘${saved.title}’ 동화 초안이 완성되었어요! 이제 삽화를 그려볼까요?`
       );
     } catch (err) {
-      onNotify(
+      const msg =
         err instanceof Error
           ? err.message
-          : '동화를 생성하는 중 오류가 발생했어요.'
-      );
+          : '동화를 생성하는 중 오류가 발생했어요.';
+      setStudioError(msg);
+      onNotify(msg);
     } finally {
       setIsGeneratingStory(false);
     }
@@ -176,6 +181,7 @@ export function InstantStudioView({
 
   const handleGenerateSinglePageImage = async (page: StoryPage) => {
     if (!draftBook) return;
+    setStudioError(null);
     setLoadingPageId(page.id);
     try {
       const url = await generateIllustration({
@@ -202,9 +208,10 @@ export function InstantStudioView({
       setDraftBook(saved);
       onNotify(`${page.pageNumber}쪽 삽화를 완성했어요!`);
     } catch (err) {
-      onNotify(
-        err instanceof Error ? err.message : '삽화 생성에 실패했어요.'
-      );
+      const msg =
+        err instanceof Error ? err.message : '삽화 생성에 실패했어요.';
+      setStudioError(msg);
+      onNotify(msg);
     } finally {
       setLoadingPageId(null);
     }
@@ -212,6 +219,7 @@ export function InstantStudioView({
 
   const handleGenerateAllIllustrations = async () => {
     if (!draftBook) return;
+    setStudioError(null);
     const total = draftBook.pages.length;
     setBatchProgress({ done: 0, total });
 
@@ -242,11 +250,12 @@ export function InstantStudioView({
       }
       onNotify('모든 페이지의 삽화가 일관된 화풍으로 완성되었어요!');
     } catch (err) {
-      onNotify(
+      const msg =
         err instanceof Error
           ? err.message
-          : '일괄 삽화 생성 중 오류가 발생했어요.'
-      );
+          : '일괄 삽화 생성 중 오류가 발생했어요.';
+      setStudioError(msg);
+      onNotify(msg);
     } finally {
       setLoadingPageId(null);
       setBatchProgress(null);
@@ -585,6 +594,26 @@ export function InstantStudioView({
             })}
           </div>
         </div>
+
+        {studioError && (
+          <div className="rounded-2xl bg-[#F9EAE4] border border-[#D97757] p-4 flex items-start justify-between gap-3 text-xs sm:text-sm text-[#B35638]">
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="w-4.5 h-4.5 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p className="font-bold">요청 처리 중 안내가 필요해요</p>
+                <p className="leading-relaxed">{studioError}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setStudioError(null)}
+              className="p-1 rounded-lg hover:bg-black/5 cursor-pointer"
+              aria-label="오류 알림 닫기"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
 
         <div className="flex justify-end pt-2">
           <button
