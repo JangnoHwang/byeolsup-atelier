@@ -103,6 +103,7 @@ export function WorkshopView({
   const [checkedIds, setCheckedIds] = useState<Record<string, boolean>>({});
   const [coaching, setCoaching] = useState<CoachingFeedback | null>(null);
   const [coachingBusy, setCoachingBusy] = useState(false);
+  const [showReference, setShowReference] = useState(true);
   // 편집자 제안을 넣기 전 원고 (되돌리기용)
   const [rewriteUndo, setRewriteUndo] = useState<{
     pageId: string;
@@ -826,13 +827,60 @@ export function WorkshopView({
               </div>
             </div>
 
+            {/* AI 초안 참고 글 (내 글로 다시 쓰기) */}
+            {currentPage.referenceText && (
+              <div className="rounded-2xl border border-dashed border-[#C9B8DC] bg-[#F7F3FB] p-3.5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#6B4A8A]">
+                    AI 초안 (참고용) — 보고 내 말로 바꿔 써 보세요
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowReference((v) => !v)}
+                    className="min-h-9 px-2.5 rounded-lg text-xs font-semibold text-[#6B4A8A] hover:bg-[#EDE4F6] cursor-pointer"
+                  >
+                    {showReference ? '접기' : '펼치기'}
+                  </button>
+                </div>
+                {showReference && (
+                  <>
+                    <p className="font-serif-book text-sm text-[#5C5266] leading-relaxed whitespace-pre-line">
+                      {currentPage.referenceText}
+                    </p>
+                    <p className="text-[11px] text-[#7A6B88] leading-relaxed">
+                      힌트: 주인공의 행동이나 소리 하나를 내 경험에서 가져와 바꿔 보세요. 막히면
+                      한 문장만 먼저 써도 괜찮아요.
+                    </p>
+                    {!currentPage.text.trim() && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateCurrentPage({
+                            text: currentPage.referenceText ?? '',
+                            aiAssisted: true,
+                          })
+                        }
+                        className="min-h-9 px-3 rounded-lg border border-[#C9B8DC] text-xs font-semibold text-[#6B4A8A] hover:bg-[#EDE4F6] cursor-pointer"
+                      >
+                        AI 글을 가져와서 고쳐 쓰기
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+
             {/* 원고지 텍스트에어리어 */}
             <textarea
               ref={textareaRef}
               rows={7}
               value={currentPage.text}
               onChange={(e) => updateCurrentPage({ text: e.target.value })}
-              placeholder="아이에게 들려줄 다정한 이야기를 적어 보세요..."
+              placeholder={
+                currentPage.referenceText
+                  ? '위 AI 초안을 보며, 이 쪽 이야기를 내 문장으로 써 보세요...'
+                  : '아이에게 들려줄 다정한 이야기를 적어 보세요...'
+              }
               className="w-full manuscript-paper rounded-2xl border border-[#E8DFD1] px-4 py-3 font-serif-book text-base sm:text-lg text-[#2F2822] focus:outline-none focus:border-[#D97757]"
             />
 

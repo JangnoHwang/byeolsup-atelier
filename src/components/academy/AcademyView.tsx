@@ -444,7 +444,7 @@ export function AcademyView({
                 {!currentLesson.hideStudioSeed && (
                 <button
                   type="button"
-                  title="AI가 이 씨앗으로 연습용 그림책을 만들어 줘요. 투고 원고는 직접 쓰세요."
+                  title="AI가 이 씨앗으로 동화를 써 줘요. 보면서 이야기 짜는 법을 익혀 보세요."
                   onClick={() =>
                     onStartStudioWithSeed({
                       topic: practiceText.trim() || currentLesson.sampleAnswer,
@@ -456,10 +456,10 @@ export function AcademyView({
                           : settings.defaultAgeGroup,
                     })
                   }
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-11 rounded-xl border border-[#D97757] text-[#B35638] hover:bg-[#F9EAE4] text-xs font-semibold cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-11 rounded-xl bg-[#D97757] hover:bg-[#C66546] text-white text-xs font-semibold cursor-pointer"
                 >
                   <Sparkles className="w-4 h-4" />
-                  <span>AI 예시 그림책 보기</span>
+                  <span>이 아이디어로 AI 동화 만들어 보기</span>
                 </button>
                 )}
               </div>

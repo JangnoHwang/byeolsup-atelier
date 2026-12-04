@@ -32,6 +32,8 @@ export interface StoryPage {
   isSketch?: boolean;
   /** true면 이 쪽 글에 AI가 쓰거나 고친 문장이 들어 있음 (투고 전 확인용) */
   aiAssisted?: boolean;
+  /** AI 초안 글 (내 글로 다시 쓸 때 옆에 두고 보는 참고용) */
+  referenceText?: string;
   narrationNote: string;
   illustrationStyle?: ArtStyleId;
 }

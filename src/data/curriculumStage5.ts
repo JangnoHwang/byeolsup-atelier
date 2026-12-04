@@ -187,7 +187,6 @@ export const STAGE5_LESSONS: Lesson[] = [
     track: 'all',
     durationMinutes: 25,
     ageLabels: STAGE5_AGE_LABELS,
-    hideStudioSeed: true,
     summary:
       '등단한 작가들 대부분은 합평 모임이나 첫 독자의 날카로운 눈을 거쳤습니다. 합평을 주고받는 규칙, 아이 독자에게 읽혀 보는 법, 응모 직전 원고를 마무리하는 점검표를 배웁니다.',
     sections: [

@@ -383,6 +383,31 @@ export function InstantStudioView({
     setDraftBook(saved);
   };
 
+  // AI 초안을 참고 글로 옆에 두고, 빈 원고지에 내 글로 다시 쓰기
+  const handleStartRewritePractice = async () => {
+    if (!draftBook) return;
+    const now = new Date().toISOString();
+    const stamp = Date.now();
+    const practiceBook: StoryBook = {
+      ...draftBook,
+      id: `book-${stamp}`,
+      title: `${draftBook.title} (내 글)`,
+      isSample: false,
+      createdAt: now,
+      updatedAt: now,
+      pages: draftBook.pages.map((p, i) => ({
+        ...p,
+        id: `page-${stamp}-${i + 1}`,
+        text: '',
+        referenceText: p.text,
+        aiAssisted: undefined,
+      })),
+    };
+    const saved = await onSaveBook(practiceBook);
+    onNotify(`‘${saved.title}’을 만들었어요. AI 글을 보며 한 쪽씩 내 문장으로 써 보세요!`);
+    onOpenInWorkshop(saved.id);
+  };
+
   const handleSaveManualEdits = async () => {
     if (!draftBook) return;
     const saved = await onSaveBook(draftBook);
@@ -405,8 +430,9 @@ export function InstantStudioView({
             대상 연령과 화풍, 주인공을 고르면 스토리와 일관된 삽화 설계도가 바로 피어납니다.
           </p>
           <p className="text-xs text-[#6B4A8A] mt-2 leading-relaxed">
-            여기서 만든 글은 AI가 쓴 연습용 초안이에요. 공모전·투고에 낼 원고는 직접 쓴 글이어야
-            해요 — 집필실에서 내 문장으로 다시 써 보세요.
+            AI가 쓴 동화를 보며 이야기 짜는 법을 익혀 보세요. 다 만든 뒤 「AI 초안 보며 내 글로
+            쓰기」를 누르면, AI 글을 옆에 두고 한 쪽씩 내 문장으로 바꿔 쓸 수 있어요.
+            (공모전에 낼 때는 그해 공고의 AI 규정을 확인해요.)
           </p>
         </div>
 
@@ -777,11 +803,20 @@ export function InstantStudioView({
               </button>
               <button
                 type="button"
+                onClick={() => void handleStartRewritePractice()}
+                title="AI 글은 옆에 참고로 두고, 빈 원고지에 내 문장으로 다시 써요"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-11 rounded-xl bg-[#6B4A8A] hover:bg-[#5A3D75] text-white text-xs font-semibold cursor-pointer"
+              >
+                <Feather className="w-4 h-4" />
+                <span>AI 초안 보며 내 글로 쓰기</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => onOpenInWorkshop(draftBook.id)}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#DDD5EB] bg-[#F0EDF6] text-xs font-semibold text-[#675785] cursor-pointer"
               >
                 <Feather className="w-4 h-4" />
-                <span>집필실로 보내기</span>
+                <span>이대로 집필실에서 고치기</span>
               </button>
             </div>
           </div>

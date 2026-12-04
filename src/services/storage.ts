@@ -235,6 +235,7 @@ function normalizePage(raw: unknown, index: number): StoryPage | null {
     imageUrl: asOptionalString(p.imageUrl),
     isSketch: p.isSketch === true ? true : undefined,
     aiAssisted: p.aiAssisted === true ? true : undefined,
+    referenceText: asOptionalString(p.referenceText),
     narrationNote: asString(p.narrationNote),
     illustrationStyle: VALID_ART_STYLES.has(p.illustrationStyle as ArtStyleId)
       ? (p.illustrationStyle as ArtStyleId)
