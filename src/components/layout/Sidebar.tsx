@@ -36,15 +36,15 @@ const NAV_ITEMS: {
 }[] = [
   { id: 'home', label: '아틀리에 홈', sub: '오늘의 영감과 성장', icon: Home },
   { id: 'academy', label: '동화 아카데미', sub: '4단계 12강 작법 수업', icon: GraduationCap },
-  { id: 'studio', label: '즉각 동화 스튜디오', sub: '글·삽화 한 번에 피우기', icon: Sparkles },
-  { id: 'workshop', label: '집필·코칭실', sub: '편집자 첨삭 · 리듬 체크', icon: Feather },
-  { id: 'world', label: '캐릭터·세계관', sub: '인물 카드 & 마법 규칙', icon: Users },
-  { id: 'library', label: '내 서재', sub: '책 넘김 · 낭독 · PDF', icon: BookOpen },
+  { id: 'studio', label: '동화 스튜디오', sub: 'AI와 글·그림 한 번에 만들기', icon: Sparkles },
+  { id: 'workshop', label: '집필실', sub: '원고 쓰기 · 편집자 첨삭', icon: Feather },
+  { id: 'world', label: '캐릭터·세계관 카드집', sub: '인물 카드 · 이야기 세계', icon: Users },
+  { id: 'library', label: '내 서재', sub: '책 넘겨 보기 · 읽어 주기 · PDF', icon: BookOpen },
 ];
 
 const PROVIDER_BADGE: Record<AIProviderMode, { label: string; className: string }> = {
   demo: {
-    label: '데모 스튜디오 (무료 체험)',
+    label: '체험판 (AI 연결 전)',
     className: 'bg-[#F0EDF6] text-[#675785] border-[#DDD5EB]',
   },
   gemini: {

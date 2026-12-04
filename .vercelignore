@@ -6,3 +6,4 @@ dist/
 *.bat
 *.md
 *.log
+.env*

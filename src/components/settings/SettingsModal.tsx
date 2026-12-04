@@ -36,28 +36,25 @@ interface ModelOption {
   label: string;
 }
 
+// 2026-12 기준 Google 공식 모델 목록. 옛 모델(2.0·2.5·imagen)은 서비스가 끝나 뺐음.
 const GEMINI_FREE_TEXT_MODELS: ModelOption[] = [
-  { id: 'gemini-2.5-flash', label: 'gemini-2.5-flash (무료 추천 · 빠름)' },
-  { id: 'gemini-2.5-flash-lite', label: 'gemini-2.5-flash-lite (초고속 경량)' },
-  { id: 'gemini-2.0-flash', label: 'gemini-2.0-flash (안정 구버전)' },
+  { id: 'gemini-3.8-flash', label: '기본 추천 — 최신·빠름 (gemini-3.8-flash)' },
+  { id: 'gemini-3.6-flash', label: '한 세대 전 — 안정 (gemini-3.6-flash)' },
+  { id: 'gemini-3.5-flash-lite', label: '가벼움 — 아주 빠름 (gemini-3.5-flash-lite)' },
 ];
 
 const GEMINI_PAID_TEXT_MODELS: ModelOption[] = [
-  { id: 'gemini-2.5-pro', label: 'gemini-2.5-pro (유료 추천 · 최고 문학 품질)' },
-  { id: 'gemini-3-pro-preview', label: 'gemini-3-pro-preview (유료 최신 Pro)' },
-  { id: 'gemini-3-flash-preview', label: 'gemini-3-flash-preview (최신 세대)' },
+  { id: 'gemini-3.1-pro-preview', label: '고급 — 글 품질 높음·느림 (gemini-3.1-pro-preview)' },
 ];
 
 const GEMINI_FREE_IMAGE_MODELS: ModelOption[] = [
-  { id: 'gemini-2.5-flash-image', label: 'gemini-2.5-flash-image (기본 삽화 추천)' },
-  { id: 'imagen-3.0-generate-002', label: 'imagen-3.0-generate-002 (안정형)' },
+  { id: 'gemini-3.1-flash-image', label: '기본 추천 그림 (gemini-3.1-flash-image)' },
+  { id: 'gemini-3.1-flash-lite-image', label: '빠르고 싼 그림 (gemini-3.1-flash-lite-image)' },
 ];
 
 const GEMINI_PAID_IMAGE_MODELS: ModelOption[] = [
-  { id: 'imagen-4.0-generate-001', label: 'imagen-4.0-generate-001 (유료 추천 · 고화질)' },
-  { id: 'imagen-4.0-ultra-generate-001', label: 'imagen-4.0-ultra-generate-001 (유료 최고화질)' },
-  { id: 'imagen-4.0-fast-generate-001', label: 'imagen-4.0-fast-generate-001 (유료 고속)' },
-  { id: 'gemini-3-pro-image-preview', label: 'gemini-3-pro-image-preview (유료 네이티브 Pro)' },
+  { id: 'gemini-nano-banana-2.1', label: '최신 그림 (gemini-nano-banana-2.1)' },
+  { id: 'gemini-3-pro-image', label: '고급 그림 — 비쌈 (gemini-3-pro-image)' },
 ];
 
 const ALL_PRESET_GEMINI_TEXT = new Set([
@@ -129,18 +126,30 @@ export function SettingsModal({
     const a = document.createElement('a');
     a.href = url;
     a.download = `byeolsup-atelier-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
-    onNotify('모든 동화책과 학습 기록을 JSON 파일로 백업했어요.');
+    a.remove();
+    // 아이폰 사파리는 바로 지우면 내려받기가 실패할 수 있어 잠시 뒤에 정리
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+    onNotify('작품 전체를 백업 파일로 내려받았어요. (AI 키·가족 비밀번호는 빼고 저장돼요)');
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (
+      !window.confirm(
+        '백업 파일을 불러오면 지금 이 기기의 작품이 백업 내용으로 바뀌어요.\n\n바뀌기 전에 지금 작품을 백업 파일로 자동으로 내려받을게요. 계속할까요?'
+      )
+    ) {
+      e.target.value = '';
+      return;
+    }
+    handleDownloadBackup();
     try {
       const text = await file.text();
       await onImportBackup(text);
-      onNotify('백업 파일을 성공적으로 불러왔어요!');
+      onNotify('백업 파일을 불러왔어요!');
     } catch (err) {
       onNotify(
         err instanceof Error ? err.message : '백업 파일을 읽는 중 오류가 발생했어요.'
@@ -152,7 +161,7 @@ export function SettingsModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-[#2F2822]/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-      <div className="w-full max-w-2xl bg-[#FFFDF9] border border-[#E8DFD1] rounded-3xl shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col">
+      <div className="w-full max-w-2xl bg-[#FFFDF9] border border-[#E8DFD1] rounded-3xl shadow-2xl overflow-hidden my-auto max-h-[92dvh] flex flex-col">
         {/* 헤더 */}
         <div className="px-6 py-4 border-b border-[#EFE7DA] flex items-center justify-between bg-[#FAF6EE]">
           <div className="flex items-center gap-2.5">
@@ -162,16 +171,17 @@ export function SettingsModal({
                 AI 연결 및 작가 작업실 설정
               </h2>
               <p className="text-xs text-[#6B5E52]">
-                API 키는 외부 서버가 아닌 이 브라우저 내부에만 안전하게 저장됩니다
+                AI 키는 이 기기에만 저장되고, 글·그림을 만들 때만 Google·OpenAI로 보내져요
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl border border-[#E8DFD1] bg-[#FFFDF9] hover:bg-[#F3ECE0] text-[#6B5E52] cursor-pointer"
+            className="inline-flex items-center justify-center min-h-11 min-w-11 rounded-xl border border-[#E8DFD1] bg-[#FFFDF9] hover:bg-[#F3ECE0] text-[#6B5E52] cursor-pointer"
+            aria-label="설정 닫기"
           >
-            <X className="w-4.5 h-4.5" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 
@@ -290,24 +300,24 @@ export function SettingsModal({
 
           {/* AI 공급자 선택 */}
           <section className="space-y-3">
-            <h3 className="text-sm font-bold text-[#2F2822]">동화·삽화 생성 AI 모드</h3>
+            <h3 className="text-sm font-bold text-[#2F2822]">어떤 AI를 쓸까요?</h3>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               {(
                 [
                   {
                     id: 'demo',
-                    title: '데모 스튜디오',
-                    desc: 'API 키 없이 즉시 동화·삽화·첨삭 체험',
+                    title: '체험판',
+                    desc: '연결 없이 무료로 맛보기 (예시 동화·그림)',
                   },
                   {
                     id: 'gemini',
                     title: 'Google Gemini',
-                    desc: '자연스러운 한국어 창작 + 고화질 삽화',
+                    desc: '구글 AI — 자연스러운 한국어 동화와 그림 (추천)',
                   },
                   {
                     id: 'openai',
-                    title: 'OpenAI (GPT)',
-                    desc: 'GPT 스토리 창작 + GPT Image / DALL·E',
+                    title: 'OpenAI (챗GPT)',
+                    desc: '챗GPT를 만든 회사의 글·그림 AI',
                   },
                 ] as { id: AIProviderMode; title: string; desc: string }[]
               ).map((item) => {
@@ -366,7 +376,7 @@ export function SettingsModal({
                     : 'text-[#6B5E52] hover:text-[#2F2822]'
                 }`}
               >
-                가족 공용 서버 (PIN만 입력)
+                가족 비밀번호로 연결 (추천)
               </button>
               <button
                 type="button"
@@ -380,7 +390,7 @@ export function SettingsModal({
                     : 'text-[#6B5E52] hover:text-[#2F2822]'
                 }`}
               >
-                API 키 직접 입력
+                내 AI 키로 연결
               </button>
             </div>
 
@@ -388,7 +398,7 @@ export function SettingsModal({
               <div className="space-y-2.5 rounded-xl bg-[#FFFDF9] border border-[#C9DEC9] p-3.5">
                 <div className="flex items-center gap-1.5 text-xs font-bold text-[#3C5B42]">
                   <Lock className="w-3.5 h-3.5" />
-                  <span>가족 공용 비밀번호(PIN) 입력 — 와이프 폰은 이것만 넣으면 끝!</span>
+                  <span>가족 비밀번호 입력 — 이것만 넣으면 바로 쓸 수 있어요</span>
                 </div>
                 <div className="flex gap-2">
                   <div className="relative flex-1">
@@ -396,7 +406,7 @@ export function SettingsModal({
                       type={showFamilyPin ? 'text' : 'password'}
                       value={settings.familyPin}
                       onChange={(e) => onUpdateSettings({ familyPin: e.target.value })}
-                      placeholder="가족 비밀번호 입력 (예: 1234)"
+                      placeholder="가족 비밀번호"
                       className="w-full rounded-xl border border-[#E8DFD1] bg-[#FAF6EE] px-3 py-2 pr-10 text-sm text-[#2F2822]"
                     />
                     <button
@@ -414,12 +424,14 @@ export function SettingsModal({
                     disabled={testingProvider === 'gemini'}
                     className="px-3.5 py-2 rounded-xl bg-[#6E8B74] hover:bg-[#5B7660] text-white text-xs font-semibold cursor-pointer shrink-0 disabled:opacity-50"
                   >
-                    {testingProvider === 'gemini' ? '확인 중...' : 'PIN 확인'}
+                    {testingProvider === 'gemini' ? '확인 중...' : '연결 확인'}
                   </button>
                 </div>
-                <label className="block space-y-1">
-                  <span className="text-[11px] text-[#6B5E52]">
-                    공용 서버 주소 (비워두면 기본 https://byeolsup-atelier.vercel.app 자동 연결)
+                <details className="text-xs text-[#6B5E52]">
+                  <summary className="cursor-pointer py-1">고급 설정 (관리자용)</summary>
+                <label className="block space-y-1 mt-1">
+                  <span className="text-xs text-[#6B5E52]">
+                    가족 서버 주소 — 비워 두면 기본 주소로 연결돼요
                   </span>
                   <input
                     type="text"
@@ -431,9 +443,9 @@ export function SettingsModal({
                     className="w-full rounded-xl border border-[#E8DFD1] bg-[#FAF6EE] px-3 py-1.5 text-xs text-[#2F2822]"
                   />
                 </label>
-                <p className="text-[11px] text-[#44634A] leading-relaxed">
-                  Vercel 프로젝트의 <strong>Settings → Environment Variables</strong>에{' '}
-                  <code>GEMINI_API_KEY</code>와 <code>FAMILY_PIN</code>을 한 번만 등록해 두면, 와이프분 폰(웹·APK)에서는 API 키 없이 PIN만으로 바로 사용됩니다.
+                </details>
+                <p className="text-xs text-[#44634A] leading-relaxed">
+                  가족 서버는 미리 준비돼 있어요. 비밀번호만 넣고 「연결 확인」을 눌러 주세요.
                 </p>
               </div>
             ) : (
@@ -443,7 +455,7 @@ export function SettingsModal({
                     type={showGeminiKey ? 'text' : 'password'}
                     value={settings.geminiApiKey}
                     onChange={(e) => onUpdateSettings({ geminiApiKey: e.target.value })}
-                    placeholder="AIzaSy... 형태의 Gemini API 키 입력"
+                    placeholder="Gemini AI 키 (AIza로 시작)"
                     className="w-full rounded-xl border border-[#E8DFD1] bg-[#FFFDF9] px-3 py-2 pr-10 text-sm text-[#2F2822]"
                   />
                   <button
@@ -461,7 +473,7 @@ export function SettingsModal({
                   disabled={testingProvider === 'gemini'}
                   className="px-3.5 py-2 rounded-xl bg-[#6E8B74] hover:bg-[#5B7660] text-white text-xs font-semibold cursor-pointer shrink-0 disabled:opacity-50"
                 >
-                  {testingProvider === 'gemini' ? '확인 중...' : '연결 테스트'}
+                  {testingProvider === 'gemini' ? '확인 중...' : '연결 확인'}
                 </button>
               </div>
             )}
@@ -469,10 +481,10 @@ export function SettingsModal({
               {/* 텍스트 모델 선택 */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs text-[#6B5E52]">텍스트(스토리·코칭) 모델</span>
+                  <span className="text-xs text-[#6B5E52]">글 쓰는 AI (동화·첨삭)</span>
                   {discoveredGemini && (
                     <span className="text-[10px] text-[#44634A] font-semibold">
-                      키 모델 {discoveredGemini.textModels.length}개 반영됨
+                      쓸 수 있는 AI {discoveredGemini.textModels.length}개
                     </span>
                   )}
                 </div>
@@ -537,7 +549,7 @@ export function SettingsModal({
                     onChange={(e) =>
                       onUpdateSettings({ geminiTextModel: e.target.value })
                     }
-                    placeholder="예: gemini-2.5-pro"
+                    placeholder="예: gemini-3.8-flash"
                     className="w-full rounded-xl border border-[#D97757] bg-[#FFFDF9] px-3 py-1.5 text-xs text-[#2F2822]"
                   />
                 )}
@@ -546,7 +558,7 @@ export function SettingsModal({
               {/* 삽화(이미지) 모델 선택 */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs text-[#6B5E52]">삽화(이미지) 모델</span>
+                  <span className="text-xs text-[#6B5E52]">그림 그리는 AI (삽화)</span>
                   <button
                     type="button"
                     onClick={() => void handleTest('gemini')}
@@ -618,15 +630,14 @@ export function SettingsModal({
                     onChange={(e) =>
                       onUpdateSettings({ geminiImageModel: e.target.value })
                     }
-                    placeholder="예: imagen-4.0-generate-001"
+                    placeholder="예: gemini-3.1-flash-image"
                     className="w-full rounded-xl border border-[#D97757] bg-[#FFFDF9] px-3 py-1.5 text-xs text-[#2F2822]"
                   />
                 )}
               </div>
             </div>
-            <p className="text-[11px] text-[#6B5E52] leading-relaxed">
-              유료 모델(`gemini-2.5-pro`, `imagen-4.0` 등)은 Google AI Studio에서{' '}
-              <strong>결제(Billing) 연결된 프로젝트</strong>의 API 키를 입력하면 바로 동작하며, 키 입력 후 <strong>「연결 테스트」</strong>를 누르면 내 키로 쓸 수 있는 최신 모델 목록이 자동으로 채워집니다.
+            <p className="text-xs text-[#6B5E52] leading-relaxed">
+              '유료'라고 적힌 AI는 Google에 결제를 등록한 키에서만 돼요. 「연결 확인」을 누르면 지금 쓸 수 있는 목록이 채워져요.
             </p>
             {testResult?.provider === 'gemini' && (
               <div
@@ -665,7 +676,7 @@ export function SettingsModal({
                   type={showOpenaiKey ? 'text' : 'password'}
                   value={settings.openaiApiKey}
                   onChange={(e) => onUpdateSettings({ openaiApiKey: e.target.value })}
-                  placeholder="sk-... 형태의 OpenAI API 키 입력"
+                  placeholder="OpenAI AI 키 (sk-로 시작)"
                   className="w-full rounded-xl border border-[#E8DFD1] bg-[#FFFDF9] px-3 py-2 pr-10 text-sm text-[#2F2822]"
                 />
                 <button
@@ -683,12 +694,12 @@ export function SettingsModal({
                 disabled={testingProvider === 'openai'}
                 className="px-3.5 py-2 rounded-xl bg-[#D97757] hover:bg-[#C66546] text-white text-xs font-semibold cursor-pointer shrink-0 disabled:opacity-50"
               >
-                {testingProvider === 'openai' ? '확인 중...' : '연결 테스트'}
+                {testingProvider === 'openai' ? '확인 중...' : '연결 확인'}
               </button>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="space-y-1">
-                <span className="text-xs text-[#6B5E52]">텍스트(스토리·코칭) 모델</span>
+                <span className="text-xs text-[#6B5E52]">글 쓰는 AI (동화·첨삭)</span>
                 <input
                   list="openai-text-models"
                   value={settings.openaiTextModel}
@@ -702,7 +713,7 @@ export function SettingsModal({
                 </datalist>
               </label>
               <label className="space-y-1">
-                <span className="text-xs text-[#6B5E52]">삽화(이미지) 모델</span>
+                <span className="text-xs text-[#6B5E52]">그림 그리는 AI (삽화)</span>
                 <input
                   list="openai-image-models"
                   value={settings.openaiImageModel}
@@ -738,7 +749,7 @@ export function SettingsModal({
           <section className="rounded-2xl border border-[#E8DFD1] p-4 space-y-3">
             <h4 className="text-sm font-bold text-[#2F2822]">작품 백업 및 복원</h4>
             <p className="text-xs text-[#6B5E52]">
-              브라우저를 바꾸거나 오래 보관하고 싶을 때 JSON 파일로 안전하게 내려받고 다시 불러올 수 있어요.
+              작품은 이 기기 안에만 저장돼요. 휴대폰을 바꾸거나 오래 보관하려면 가끔 백업 파일을 내려받아 두세요. (AI 키·가족 비밀번호는 백업에 들어가지 않아요)
             </p>
             <div className="flex flex-wrap gap-2">
               <button
@@ -747,7 +758,7 @@ export function SettingsModal({
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#E8DFD1] bg-[#FAF6EE] hover:bg-[#F3ECE0] text-xs font-semibold text-[#2F2822] cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>전체 데이터 백업 (.json)</span>
+                <span>작품 전체 내려받기</span>
               </button>
               <button
                 type="button"
@@ -769,17 +780,18 @@ export function SettingsModal({
                 onClick={async () => {
                   if (
                     window.confirm(
-                      '현재 작품을 모두 초기 샘플(몽실이·지우개 왕국·할머니 주전자) 상태로 되돌릴까요?'
+                      '주의: 내가 쓴 작품·캐릭터·수업 기록이 모두 지워지고 처음 샘플만 남아요.\n\n지우기 전에 지금 작품을 백업 파일로 자동으로 내려받을게요. 계속할까요?'
                     )
                   ) {
+                    handleDownloadBackup();
                     await onResetSamples();
-                    onNotify('초기 샘플 동화와 캐릭터로 되돌렸어요.');
+                    onNotify('백업 파일을 내려받고, 처음 샘플 상태로 되돌렸어요.');
                   }
                 }}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#ECCAC0] bg-[#F9EAE4]/60 hover:bg-[#F9EAE4] text-xs font-medium text-[#B35638] cursor-pointer ml-auto"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>샘플 데이터 초기화</span>
+                <span>처음 상태로 되돌리기</span>
               </button>
             </div>
           </section>
@@ -791,7 +803,7 @@ export function SettingsModal({
             onClick={onClose}
             className="px-5 py-2 rounded-xl bg-[#2F2822] hover:bg-[#443A32] text-white text-sm font-semibold cursor-pointer"
           >
-            설정 저장하고 닫기
+            닫기
           </button>
         </div>
       </div>

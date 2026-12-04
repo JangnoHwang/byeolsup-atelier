@@ -225,7 +225,7 @@ export const EXPRESSION_ITEMS: ExpressionItem[] = [
   {
     word: '엉금엉금',
     meaning: '네 발이나 배를 땅에 붙이고 느리지만 꾸준히 기어가는 모양',
-    example: '등에 무거운 집을 진 달팽이가 빗물 길을 따라 엉금엉금 나아갔어요.',
+    example: '등에 둥근 등딱지를 진 아기 거북이가 모래밭을 따라 엉금엉금 기어갔어요.',
     category: 'motion',
   },
 
@@ -247,7 +247,7 @@ export const EXPRESSION_ITEMS: ExpressionItem[] = [
   {
     word: '어스름히',
     meaning: '해가 지거나 뜰 무렵, 사물이 희미하고 포근하게 어두워지는 모양',
-    example: '저녁 밥 짓는 연기가 피어오를 무렵, 골목길이 어스름히 보랏빛으로 물들었어요.',
+    example: '저녁밥 짓는 연기가 피어오를 무렵, 골목길이 어스름히 보랏빛으로 물들었어요.',
     category: 'light',
   },
   {
@@ -440,7 +440,7 @@ export const EXPRESSION_ITEMS: ExpressionItem[] = [
   },
   {
     word: '보슬보슬',
-    meaning: '빗방울이나 함박눈이 아주 곱고 부드럽게 소리 없이 내리는 모양',
+    meaning: '가랑비나 가는 눈이 성기게 소리 없이 내리는 모양',
     example: '우산을 쓰기 아까울 만큼 착한 봄비가 보슬보슬 새싹들의 머리를 감겨 주었어요.',
     category: 'nature',
   },
@@ -451,9 +451,9 @@ export const EXPRESSION_ITEMS: ExpressionItem[] = [
     category: 'nature',
   },
   {
-    word: '송송',
-    meaning: '작은 물방울이나 땀, 별빛 등이 촘촘하게 솟아 있거나 박혀 있는 모양',
-    example: '풀잎 끝마다 밤새 찾아온 아침 이슬이 구슬처럼 송송 매달려 있었어요.',
+    word: '송골송골',
+    meaning: '땀이나 물방울 따위가 살갗이나 겉면에 작게 많이 돋아나 맺힌 모양',
+    example: '풀잎 끝마다 밤새 찾아온 아침 이슬이 구슬처럼 송골송골 맺혀 있었어요.',
     category: 'nature',
   },
   {
@@ -489,7 +489,7 @@ export const EXPRESSION_ITEMS: ExpressionItem[] = [
   {
     word: '팔랑팔랑',
     meaning: '나비나 꽃잎, 작은 낙엽이 공중에 가볍게 흔들리며 날아가는 모양',
-    example: '노랑나비 한 마리가 담장 너머로 팔랑팔랑 날아가며 봄 소식을 전했어요.',
+    example: '노랑나비 한 마리가 담장 너머로 팔랑팔랑 날아가며 봄소식을 전했어요.',
     category: 'nature',
   },
   {
@@ -513,7 +513,7 @@ export const EXPRESSION_ITEMS: ExpressionItem[] = [
   {
     word: '쏴아',
     meaning: '소나기나 파도, 숲속 바람이 큰 소리를 내며 한꺼번에 밀려오는 소리',
-    example: '산들바람이 소나무 숲을 지나가자 나뭇잎들이 쏴아 파도 소리를 냈어요.',
+    example: '센 바람이 소나무 숲을 지나가자 나뭇잎들이 쏴아 파도 소리를 냈어요.',
     category: 'nature',
   },
   {
@@ -523,9 +523,9 @@ export const EXPRESSION_ITEMS: ExpressionItem[] = [
     category: 'nature',
   },
   {
-    word: '포실포실',
-    meaning: '눈이 뭉쳐지거나 흙, 찐 감자 따위가 부드럽고 가볍게 부서지는 모양',
-    example: '첫눈이 내린 마당이 갓 찐 백설기처럼 포실포실 부풀어 올랐어요.',
+    word: '포슬포슬',
+    meaning: '마른 흙이나 찐 감자 따위가 물기가 적어 엉기지 못하고 잘 바스러지는 모양',
+    example: '봄볕에 잘 마른 밭흙이 아기 두더지의 손가락 사이로 포슬포슬 부서져 내렸어요.',
     category: 'nature',
   },
   {
@@ -543,9 +543,9 @@ export const SPEECH_VERBS: SpeechVerbItem[] = [
     example: '"우리 둘만의 비밀이야." 연우가 아기 곰의 보송한 귀에 대고 속삭였어요.',
   },
   {
-    verb: '쫑알거렸다',
-    nuance: '작은 새나 어린아이가 귀엽고 쉴 새 없이 조잘대는 밝은 어조',
-    example: '"엄마, 구름이 토끼 같아! 아니, 공룡인가?" 하은이가 길 내내 쫑알거렸어요.',
+    verb: '조잘거렸다',
+    nuance: '작은 새나 어린아이가 귀엽게 쉴 새 없이 떠드는 밝은 어조',
+    example: '"엄마, 구름이 토끼 같아! 아니, 공룡인가?" 하은이가 길 내내 조잘거렸어요.',
   },
   {
     verb: '웅얼거렸다',
@@ -795,7 +795,7 @@ export const REVISION_CHECKLIST: ChecklistItem[] = [
     id: 'rev-2',
     title: '2. 한 문장의 글자 수가 연령대에 알맞은가요?',
     description:
-      '영유아(3~5세)는 한 문장 20~35자, 유치부(5~7세)는 30~45자, 초등 저학년(7~10세)은 35~55자 안팎이 가장 편안하고 집중력이 높습니다.',
+      '영유아(만 2~4세)는 한 문장 25자 이하, 유아(만 4~6세)는 35자 이하, 초등 저학년(만 7~9세)은 50자 이하(공백 포함)가 가장 편안하고 집중력이 높습니다.',
     ageHint: '연령별 맞춤 길이',
   },
   {

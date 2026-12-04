@@ -112,8 +112,34 @@ export function WorkshopView({
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
+  // 자동 저장용: 최신 원고, 마지막으로 저장된 원고(같은 객체면 저장할 것 없음), 최신 저장 함수
+  const workingRef = useRef<StoryBook | null>(workingBook);
+  const savedSnapshotRef = useRef<StoryBook | null>(activeSourceBook);
+  const onSaveBookRef = useRef(onSaveBook);
+  onSaveBookRef.current = onSaveBook;
+
+  useEffect(() => {
+    workingRef.current = workingBook;
+  }, [workingBook]);
+
+  /** 저장하지 않은 고친 내용이 있으면 바로 저장 (책 바꾸기·화면 떠나기 전) */
+  const flushPendingSave = () => {
+    const pending = workingRef.current;
+    if (pending && pending !== savedSnapshotRef.current) {
+      savedSnapshotRef.current = pending;
+      void onSaveBookRef.current(pending).catch(() => {
+        // 실패 알림은 스토어가 이미 띄움
+      });
+    }
+  };
+
   useEffect(() => {
     if (activeSourceBook) {
+      if (workingRef.current && workingRef.current.id !== activeSourceBook.id) {
+        flushPendingSave();
+      }
+      savedSnapshotRef.current = activeSourceBook;
+      workingRef.current = activeSourceBook;
       setWorkingBook(activeSourceBook);
       setPageIdx(0);
       setCoaching(null);
@@ -125,8 +151,58 @@ export function WorkshopView({
   useEffect(() => {
     return () => {
       stopSpeaking();
+      flushPendingSave();
     };
   }, []);
+
+  /**
+   * 원고를 저장한다. 저장하는 동안 더 고친 내용이 있으면 그 내용은 그대로 두고
+   * 저장 시각만 반영한다 (덮어쓰기 방지).
+   */
+  const persistBook = async (book: StoryBook): Promise<StoryBook> => {
+    const saved = await onSaveBook(book);
+    if (workingRef.current === book) {
+      workingRef.current = saved;
+      savedSnapshotRef.current = saved;
+    }
+    setWorkingBook((prev) => {
+      if (!prev || prev.id !== saved.id) return prev;
+      if (prev === book) {
+        savedSnapshotRef.current = saved;
+        return saved;
+      }
+      return { ...prev, updatedAt: saved.updatedAt };
+    });
+    return saved;
+  };
+
+  // 고친 뒤 1.5초 동안 더 고치지 않으면 자동 저장
+  useEffect(() => {
+    if (!workingBook || workingBook === savedSnapshotRef.current) return;
+    const timer = window.setTimeout(() => {
+      persistBook(workingBook).catch(() => {
+        // 실패 알림은 스토어가 이미 띄움
+      });
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [workingBook]);
+
+  /** 그림 주소만 최신 원고에 끼워 넣고 저장 (그 사이 고친 본문 보존) */
+  const applyPageImage = async (bookId: string, pageId: string, url: string): Promise<boolean> => {
+    const latest = workingRef.current;
+    if (!latest || latest.id !== bookId || !latest.pages.some((p) => p.id === pageId)) {
+      return false;
+    }
+    const next: StoryBook = {
+      ...latest,
+      pages: latest.pages.map((p) => (p.id === pageId ? { ...p, imageUrl: url } : p)),
+      coverImageUrl: latest.coverImageUrl || url,
+    };
+    workingRef.current = next;
+    setWorkingBook(next);
+    await persistBook(next);
+    return true;
+  };
 
   const currentPage: StoryPage | null =
     workingBook && workingBook.pages[pageIdx]
@@ -179,7 +255,10 @@ export function WorkshopView({
       updatedAt: now,
       isSample: false,
     };
+    flushPendingSave();
     const saved = await onSaveBook(fresh);
+    savedSnapshotRef.current = saved;
+    workingRef.current = saved;
     setWorkingBook(saved);
     onSelectBookId(saved.id);
     setPageIdx(0);
@@ -217,8 +296,7 @@ export function WorkshopView({
   };
 
   const handleSaveChanges = async () => {
-    const saved = await onSaveBook(workingBook);
-    setWorkingBook(saved);
+    const saved = await persistBook(workingBook);
     onNotify(`《${saved.title}》 원고를 저장했어요!`);
   };
 
@@ -236,9 +314,10 @@ export function WorkshopView({
       ...workingBook,
       pages: [...workingBook.pages, added],
     };
-    const saved = await onSaveBook(nextBook);
-    setWorkingBook(saved);
-    setPageIdx(saved.pages.length - 1);
+    workingRef.current = nextBook;
+    setWorkingBook(nextBook);
+    setPageIdx(nextBook.pages.length - 1);
+    await persistBook(nextBook);
   };
 
   const handleDeleteCurrentPage = async () => {
@@ -246,9 +325,11 @@ export function WorkshopView({
     const nextPages = workingBook.pages
       .filter((_, idx) => idx !== pageIdx)
       .map((p, idx) => ({ ...p, pageNumber: idx + 1 }));
-    const saved = await onSaveBook({ ...workingBook, pages: nextPages });
-    setWorkingBook(saved);
+    const nextBook = { ...workingBook, pages: nextPages };
+    workingRef.current = nextBook;
+    setWorkingBook(nextBook);
     setPageIdx(Math.max(0, pageIdx - 1));
+    await persistBook(nextBook);
   };
 
   const insertSnippetAtCursor = (snippet: string) => {
@@ -316,12 +397,15 @@ export function WorkshopView({
   const handleApplyRewrite = () => {
     if (!coaching?.rewriteSuggestion) return;
     updateCurrentPage({ text: coaching.rewriteSuggestion });
-    onNotify('편집자의 리라이팅 제안을 원고에 적용했어요! 저장 버튼을 눌러 보관하세요.');
+    onNotify('편집자의 리라이팅 제안을 원고에 적용했어요! 잠시 뒤 자동으로 저장돼요.');
   };
 
   const handleGeneratePageArt = async () => {
     setWorkshopError(null);
     setIllustBusy(true);
+    const bookId = workingBook.id;
+    const pageId = currentPage.id;
+    const pageNumber = currentPage.pageNumber;
     try {
       const prompt =
         currentPage.imagePrompt.trim() ||
@@ -333,16 +417,8 @@ export function WorkshopView({
         style: workingBook.artStyle,
         settings,
       });
-      const updatedPages = workingBook.pages.map((p, idx) =>
-        idx === pageIdx ? { ...p, imageUrl: url } : p
-      );
-      const saved = await onSaveBook({
-        ...workingBook,
-        pages: updatedPages,
-        coverImageUrl: workingBook.coverImageUrl || url,
-      });
-      setWorkingBook(saved);
-      onNotify(`${currentPage.pageNumber}쪽 삽화를 그려 넣었어요!`);
+      const applied = await applyPageImage(bookId, pageId, url);
+      if (applied) onNotify(`${pageNumber}쪽 삽화를 그려 넣었어요!`);
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : '삽화 생성에 실패했어요.';
@@ -356,19 +432,17 @@ export function WorkshopView({
   const handleUploadPageArt = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const bookId = workingBook.id;
+    const pageId = currentPage.id;
     const reader = new FileReader();
     reader.onload = async () => {
       if (typeof reader.result === 'string') {
-        const updatedPages = workingBook.pages.map((p, idx) =>
-          idx === pageIdx ? { ...p, imageUrl: reader.result as string } : p
-        );
-        const saved = await onSaveBook({
-          ...workingBook,
-          pages: updatedPages,
-          coverImageUrl: workingBook.coverImageUrl || (reader.result as string),
-        });
-        setWorkingBook(saved);
-        onNotify('업로드한 그림을 페이지에 적용했어요!');
+        try {
+          const applied = await applyPageImage(bookId, pageId, reader.result);
+          if (applied) onNotify('업로드한 그림을 페이지에 적용했어요!');
+        } catch (err) {
+          setWorkshopError(err instanceof Error ? err.message : '그림을 넣지 못했어요.');
+        }
       }
     };
     reader.readAsDataURL(file);
@@ -418,7 +492,7 @@ export function WorkshopView({
           >
             {books.map((b) => (
               <option key={b.id} value={b.id}>
-                《{b.title}》 ({AGE_GROUP_META[b.ageGroup].label})
+                《{b.title}》 ({(AGE_GROUP_META[b.ageGroup] ?? AGE_GROUP_META.kindergarten).label})
               </option>
             ))}
           </select>

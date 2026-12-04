@@ -71,7 +71,7 @@ export function AcademyView({
 
   const handleRequestCoaching = async () => {
     if (!practiceText.trim()) {
-      onNotify('먼저 실습 칸에 한 두 문장이라도 적어 보세요!');
+      onNotify('먼저 실습 칸에 한두 문장이라도 적어 보세요!');
       return;
     }
     setCoachingLoading(true);
@@ -309,7 +309,7 @@ export function AcademyView({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="rounded-2xl bg-[#FCF4DF]/55 border border-[#EED9A1] p-4 space-y-1.5">
                 <div className="text-xs font-bold text-[#8A6719]">
-                  영유아 그림책(3~6세) 적용 팁
+                  영유아 그림책(만 2~4세) 적용 팁
                 </div>
                 <p className="text-xs sm:text-sm text-[#2F2822] leading-relaxed">
                   {currentLesson.ageComparison.toddler}

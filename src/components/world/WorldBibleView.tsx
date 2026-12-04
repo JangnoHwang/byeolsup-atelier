@@ -448,7 +448,7 @@ export function WorldBibleView({
         <div className="fixed inset-0 z-50 bg-[#2F2822]/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
           <form
             onSubmit={submitChar}
-            className="w-full max-w-xl bg-[#FFFDF9] border border-[#E8DFD1] rounded-3xl shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col"
+            className="w-full max-w-xl bg-[#FFFDF9] border border-[#E8DFD1] rounded-3xl shadow-2xl overflow-hidden my-auto max-h-[92dvh] flex flex-col"
           >
             <div className="px-6 py-4 bg-[#FAF6EE] border-b border-[#EFE7DA] flex items-center justify-between">
               <h3 className="font-serif-book font-bold text-lg text-[#2F2822]">
@@ -613,7 +613,7 @@ export function WorldBibleView({
 
               <label className="block space-y-1">
                 <span className="text-xs text-[#6B5E52]">
-                  삽화 일관성 영어 키워드 (비워두면 자동 생성)
+                  그림용 영어 설명 (비워 두면 자동으로 채워져요)
                 </span>
                 <input
                   value={editingChar.visualTraitsEn}
@@ -653,7 +653,7 @@ export function WorldBibleView({
         <div className="fixed inset-0 z-50 bg-[#2F2822]/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
           <form
             onSubmit={submitWorld}
-            className="w-full max-w-xl bg-[#FFFDF9] border border-[#E8DFD1] rounded-3xl shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col"
+            className="w-full max-w-xl bg-[#FFFDF9] border border-[#E8DFD1] rounded-3xl shadow-2xl overflow-hidden my-auto max-h-[92dvh] flex flex-col"
           >
             <div className="px-6 py-4 bg-[#FAF6EE] border-b border-[#EFE7DA] flex items-center justify-between">
               <h3 className="font-serif-book font-bold text-lg text-[#2F2822]">
@@ -773,7 +773,7 @@ export function WorldBibleView({
               </label>
 
               <label className="block space-y-1">
-                <span className="text-xs text-[#6B5E52]">대표 색상 코드 (쉼표 구분)</span>
+                <span className="text-xs text-[#6B5E52]">대표 색 (예: #F4B6C2, 쉼표로 구분 — 비워 둬도 돼요)</span>
                 <input
                   value={paletteInput}
                   onChange={(e) => setPaletteInput(e.target.value)}

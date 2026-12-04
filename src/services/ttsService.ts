@@ -31,6 +31,7 @@ export const VOICE_PRESETS: Record<VoicePresetId, VoicePresetConfig> = {
 
 export interface SpeakSegmentsOptions {
   text: string;
+  /** 사용자 속도 배율 (1 = 프리셋 기본 속도). 실제 속도 = 프리셋 rate × 이 값 */
   rate?: number;
   preset?: VoicePresetId;
   voiceURI?: string;
@@ -166,8 +167,14 @@ export function speakSegments(options: SpeakSegmentsOptions): () => void {
   const sessionToken = activeSessionToken;
 
   const presetConfig = VOICE_PRESETS[preset] ?? VOICE_PRESETS['gentle-mom'];
-  const effectiveRate = clampRate(typeof rate === 'number' ? rate : presetConfig.rate);
+  // 프리셋 고유 속도에 사용자 속도 배율을 곱한다 (프리셋을 바꾸면 빠르기도 달라지게)
+  const userRate = typeof rate === 'number' && Number.isFinite(rate) ? rate : 1;
+  const effectiveRate = clampRate(presetConfig.rate * userRate);
   const selectedVoice = resolveSelectedVoice(voiceURI);
+
+  /** onend/onerror 가 오지 않는 브라우저를 위한 안전 시간 (글자 수 기준, 넉넉하게) */
+  const safetyTimeoutFor = (segment: string) =>
+    Math.round(Math.max(6000, (segment.length * 400) / effectiveRate) + 3000);
 
   const speakAt = (index: number) => {
     if (sessionToken !== activeSessionToken) return;
@@ -188,7 +195,15 @@ export function speakSegments(options: SpeakSegmentsOptions): () => void {
       utterance.rate = effectiveRate;
 
       let advanced = false;
+      let safetyTimer: number | undefined;
+      const clearSafety = () => {
+        if (safetyTimer !== undefined) {
+          window.clearTimeout(safetyTimer);
+          safetyTimer = undefined;
+        }
+      };
       const moveNext = () => {
+        clearSafety();
         if (advanced || sessionToken !== activeSessionToken) return;
         advanced = true;
         speakAt(index + 1);
@@ -204,6 +219,7 @@ export function speakSegments(options: SpeakSegmentsOptions): () => void {
       };
 
       utterance.onerror = (event: SpeechSynthesisErrorEvent) => {
+        clearSafety();
         if (sessionToken !== activeSessionToken) return;
         const code = event?.error || 'unknown';
         // 사용자 중지나 새 문장 시작에 의한 중단은 정상 흐름으로 처리
@@ -211,12 +227,27 @@ export function speakSegments(options: SpeakSegmentsOptions): () => void {
           return;
         }
         activeSessionToken += 1;
-        onError?.(`음성 낭독 중 오류가 발생했습니다 (${code}).`);
+        onError?.(`읽어 주다가 멈췄어요(오류: ${code}). 다시 눌러 주세요.`);
       };
 
       // 일부 브라우저에서 onstart가 누락되는 경우를 대비해 발화 직전에도 인덱스 알림 보완
       onSegmentStart?.(index, segment);
       window.speechSynthesis.speak(utterance);
+
+      // 끝 알림이 끝내 오지 않으면 다음 문장(또는 종료)으로 넘어간다
+      safetyTimer = window.setTimeout(() => {
+        safetyTimer = undefined;
+        if (advanced || sessionToken !== activeSessionToken) return;
+        advanced = true;
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // ignore
+        }
+        window.setTimeout(() => {
+          if (sessionToken === activeSessionToken) speakAt(index + 1);
+        }, 60);
+      }, safetyTimeoutFor(segment));
     } catch (error) {
       if (sessionToken !== activeSessionToken) return;
       activeSessionToken += 1;

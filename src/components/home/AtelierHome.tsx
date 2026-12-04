@@ -79,7 +79,7 @@ export function AtelierHome({
               오늘은 어떤 마음을 동화로 피워볼까요?
             </h2>
             <p className="text-sm sm:text-base text-[#6B5E52] leading-relaxed">
-              체계적인 12강 동화 작법 수업으로 기초를 다지고, 즉각 스튜디오에서
+              체계적인 12강 동화 작법 수업으로 기초를 다지고, 동화 스튜디오에서
               아름다운 삽화와 함께 나만의 첫 그림책을 완성해 보세요.
             </p>
           </div>
@@ -169,7 +169,7 @@ export function AtelierHome({
             <Sparkles className="w-5 h-5" />
           </div>
           <h3 className="font-serif-book font-bold text-base text-[#2F2822]">
-            즉각 동화·삽화 스튜디오
+            동화 스튜디오
           </h3>
           <p className="mt-1 text-xs text-[#6B5E52] leading-relaxed">
             주제와 화풍만 고르면 이야기와 일관된 삽화가 한 번에 피어나요
@@ -189,7 +189,7 @@ export function AtelierHome({
             <Feather className="w-5 h-5" />
           </div>
           <h3 className="font-serif-book font-bold text-base text-[#2F2822]">
-            집필 &amp; AI 코칭실
+            집필실
           </h3>
           <p className="mt-1 text-xs text-[#6B5E52] leading-relaxed">
             원고지 집필, 동화구연 리듬 체크, 의성어·의태어 보물상자 활용
@@ -299,7 +299,7 @@ export function AtelierHome({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
           {recentBooks.map((book) => {
-            const ageMeta = AGE_GROUP_META[book.ageGroup];
+            const ageMeta = AGE_GROUP_META[book.ageGroup] ?? AGE_GROUP_META.kindergarten;
             return (
               <div
                 key={book.id}

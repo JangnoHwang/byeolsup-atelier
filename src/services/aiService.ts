@@ -36,20 +36,30 @@ const ART_STYLE_PROMPTS: Record<ArtStyleId, { ko: string; en: string }> = {
   },
 };
 
-const AGE_GUIDELINES: Record<AgeGroup, { label: string; guide: string }> = {
+const AGE_GUIDELINES: Record<
+  AgeGroup,
+  { label: string; guide: string; sentencesPerPage: string }
+> = {
   toddler: {
-    label: '영유아 (0~3세)',
-    guide: '문장당 10~22자 내외의 아주 짧고 리드미컬한 문장, 의성어·의태어와 반복 구절 중심',
+    label: '영유아 (만 2~4세)',
+    guide: '한 문장 25자 이하의 아주 짧고 리드미컬한 문장, 의성어·의태어와 반복 구절 중심',
+    sentencesPerPage: '1~2문장',
   },
   kindergarten: {
-    label: '유아 (4~7세)',
-    guide: '문장당 18~34자 내외, 다정한 대화문과 생생한 감각 묘사, 다음 장이 궁금해지는 전환',
+    label: '유아 (만 4~6세)',
+    guide: '한 문장 35자 이하, 다정한 대화문과 생생한 감각 묘사, 다음 장이 궁금해지는 전환',
+    sentencesPerPage: '2~4문장',
   },
   elementary: {
-    label: '초등 저학년 (8~10세)',
-    guide: '문장당 25~50자 내외, 인물의 내면 감정과 성장 서사가 살아있는 따뜻한 동화 문체',
+    label: '초등 저학년 (만 7~9세)',
+    guide: '한 문장 50자 이하, 인물의 내면 감정과 성장 서사가 살아있는 따뜻한 동화 문체',
+    sentencesPerPage: '4~6문장',
   },
 };
+
+function getAgeGuideline(ageGroup: AgeGroup) {
+  return AGE_GUIDELINES[ageGroup] ?? AGE_GUIDELINES.kindergarten;
+}
 
 function createId(prefix: string): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -96,8 +106,23 @@ function parseJsonSafely<T>(rawText: string): T {
     const extracted = tryParse(cleaned.slice(start, end + 1));
     if (extracted !== null) return extracted;
   }
-  throw new Error('AI가 반환한 동화 데이터를 해석하지 못했습니다. 다른 모델(예: gemini-2.5-flash)을 선택하거나 다시 시도해 주세요.');
+  throw new Error('AI의 답을 해석하지 못했어요. 다른 모델(예: gemini-3.8-flash)을 고르거나 다시 해 주세요.');
 }
+
+// 2026-12 기준 Google 공식 문서에서 살아 있는 모델 (위에서부터 차례로 시도)
+// 글: 3.8 Flash(최신 안정판) → 3.6 Flash → 3.5 Flash-Lite
+// 그림: Nano Banana 2(3.1 Flash Image) → Nano Banana 2.1 → 2 Lite → 옛 2.5(2027-03 종료 예정)
+export const GEMINI_TEXT_FALLBACKS = [
+  'gemini-3.8-flash',
+  'gemini-3.6-flash',
+  'gemini-3.5-flash-lite',
+];
+export const GEMINI_IMAGE_FALLBACKS = [
+  'gemini-3.1-flash-image',
+  'gemini-nano-banana-2.1',
+  'gemini-3.1-flash-lite-image',
+  'gemini-2.5-flash-image',
+];
 
 function buildGeminiCandidateModels(primary: string, fallbacks: string[]): string[] {
   const list: string[] = [];
@@ -138,43 +163,171 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function extractGeminiErrorDetail(errBody: string): string {
-  if (!errBody) return '';
-  try {
-    const parsed = JSON.parse(errBody) as { error?: { message?: string } };
-    if (parsed.error?.message) return parsed.error.message;
-  } catch {
-    // ignore non-json error body
+// --- 공통 AI 통신 도우미 ---
+const AI_FETCH_TIMEOUT_MS = 90_000;
+
+/** 다음 모델로 넘어가도 소용없는 오류(키·PIN·서버 미설정 등) — 즉시 중단 */
+class FatalAiError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'FatalAiError';
   }
-  return errBody.slice(0, 180);
 }
 
-function formatGeminiFailureMessage(
+/** 모든 AI 요청에 90초 시간 제한을 건다. (응답 본문 읽기까지 같은 신호로 묶임) */
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs = AI_FETCH_TIMEOUT_MS
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (error) {
+    clearTimeout(timer);
+    if (controller.signal.aborted) {
+      throw new Error('AI 응답이 90초 넘게 오지 않았어요. 잠시 뒤 다시 해 주세요.');
+    }
+    throw new Error('인터넷 연결이 안 됐어요. 연결을 확인하고 다시 해 주세요.', {
+      cause: error,
+    });
+  }
+}
+
+/** 본문 읽기 중 시간 초과(AbortError)도 쉬운 말로 바꾼다 */
+async function readJson<T>(response: Response): Promise<T> {
+  try {
+    return (await response.json()) as T;
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') {
+      throw new Error('AI 응답이 90초 넘게 오지 않았어요. 잠시 뒤 다시 해 주세요.');
+    }
+    throw new Error('AI 응답을 읽지 못했어요. 다시 해 주세요.');
+  }
+}
+
+interface GeminiErrorInfo {
+  message: string;
+  code: string;
+  reasons: string[];
+}
+
+function extractGeminiErrorInfo(errBody: string): GeminiErrorInfo {
+  const info: GeminiErrorInfo = { message: '', code: '', reasons: [] };
+  if (!errBody) return info;
+  try {
+    const parsed = JSON.parse(errBody) as {
+      error?: {
+        message?: string;
+        code?: string | number;
+        status?: string;
+        details?: Array<{ reason?: string }>;
+      };
+    };
+    const err = parsed.error;
+    if (err) {
+      info.message = typeof err.message === 'string' ? err.message : '';
+      info.code = typeof err.code === 'string' ? err.code : err.status ?? '';
+      if (Array.isArray(err.details)) {
+        info.reasons = err.details
+          .map((d) => (d && typeof d.reason === 'string' ? d.reason : ''))
+          .filter(Boolean);
+      }
+      return info;
+    }
+  } catch {
+    // JSON 이 아닌 오류 본문
+  }
+  info.message = errBody.slice(0, 180);
+  return info;
+}
+
+/** 실패 응답을 사용자용 문구 + 즉시 중단 여부로 바꾼다 */
+function describeGeminiFailure(
   model: string,
   status: number,
-  detail: string,
+  info: GeminiErrorInfo,
   isProxy: boolean
-): string {
+): { message: string; fatal: boolean } {
+  const detail = info.message;
   const lower = detail.toLowerCase();
-  if (isProxy && status === 503) {
-    return detail || '가족 공용 서버에 GEMINI_API_KEY 또는 FAMILY_PIN이 아직 설정되지 않았습니다.';
+
+  if (isProxy && info.code === 'NOT_CONFIGURED') {
+    return { message: '가족 서버 준비가 덜 됐어요. 관리자에게 알려 주세요.', fatal: true };
   }
   if (isProxy && status === 401) {
-    return detail || '가족 비밀번호(PIN)가 일치하지 않습니다. 설정에서 다시 확인해 주세요.';
+    return {
+      message: '가족 비밀번호(PIN)가 맞지 않아요. 설정에서 다시 확인해 주세요.',
+      fatal: true,
+    };
+  }
+  if (isProxy && info.code === 'TOO_MANY_PIN_FAILURES') {
+    return {
+      message: detail || '비밀번호를 여러 번 틀렸어요. 15분 뒤에 다시 해 주세요.',
+      fatal: true,
+    };
+  }
+  if (isProxy && info.code === 'MODEL_NOT_ALLOWED') {
+    return { message: `가족 서버에서는 '${model}' 모델을 쓸 수 없어요.`, fatal: false };
+  }
+  if (
+    info.reasons.includes('API_KEY_INVALID') ||
+    lower.includes('api key not valid') ||
+    lower.includes('api_key_invalid')
+  ) {
+    return {
+      message: isProxy
+        ? '가족 서버의 AI 키가 맞지 않아요. 관리자에게 알려 주세요.'
+        : 'Gemini API 키가 맞지 않아요. 설정에서 키를 확인해 주세요.',
+      fatal: true,
+    };
   }
   if (status === 401 || status === 403) {
-    return 'Gemini API 키가 유효하지 않거나 권한이 없습니다. 설정에서 키를 확인해 주세요.';
+    return {
+      message: isProxy
+        ? '가족 서버의 AI 키에 권한이 없어요. 관리자에게 알려 주세요.'
+        : 'Gemini API 키가 맞지 않거나 권한이 없어요. 설정에서 키를 확인해 주세요.',
+      fatal: true,
+    };
   }
   if (lower.includes('billed') || lower.includes('billing')) {
-    return `선택하신 '${model}' 모델은 Google AI Studio 결제(Billing) 연결이 필요합니다. 무료 추천 모델(gemini-2.5-flash)로 바꾸거나 결제를 연결해 주세요.`;
+    return {
+      message: `'${model}' 모델은 Google AI Studio 결제 연결이 필요해요. 다른 모델(gemini-3.8-flash)로 바꾸거나 결제를 연결해 주세요. 그림 AI는 결제를 연결한 키에서만 돼요.`,
+      fatal: false,
+    };
   }
   if (status === 429 || lower.includes('quota') || lower.includes('resource_exhausted')) {
-    return `잠시 사용량 한도에 도달했습니다 (${model}). 1분 정도 후 다시 시도하거나 'gemini-2.5-flash' 모델을 선택해 주세요.`;
+    return {
+      message: `잠시 사용량 한도에 닿았어요 (${model}). 1분쯤 뒤 다시 해 주세요.`,
+      fatal: false,
+    };
+  }
+  if (status === 503 || status === 500 || status === 502 || status === 504) {
+    return {
+      message: `AI 서버가 지금 붐벼요 (${model}, 오류 번호 ${status}). 잠시 뒤 다시 해 주세요.`,
+      fatal: false,
+    };
   }
   if (status === 404 || lower.includes('not found') || lower.includes('not supported')) {
-    return `현재 API 키로 '${model}' 모델을 호출할 수 없습니다. 설정에서 [연결 테스트] 후 목록에 있는 모델을 선택해 주세요.`;
+    return {
+      message: `지금 키로는 '${model}' 모델을 쓸 수 없어요. 설정에서 [연결 테스트] 후 목록에 있는 모델을 골라 주세요.`,
+      fatal: false,
+    };
   }
-  return `Gemini 요청 실패 (${model}, HTTP ${status})${detail ? `: ${detail.slice(0, 160)}` : ''}`;
+  return {
+    message: `연결이 안 됐어요(오류 번호 ${status}, ${model})${detail ? `: ${detail.slice(0, 160)}` : ''}`,
+    fatal: false,
+  };
+}
+
+/** 첫 오류(진짜 원인)가 마지막 예비 모델 오류에 가려지지 않게 함께 보여 준다 */
+function combineErrors(first: Error | null, last: Error | null, fallback: string): Error {
+  if (!first && !last) return new Error(fallback);
+  if (!first || !last || first === last || first.message === last.message) {
+    return (first ?? last) as Error;
+  }
+  return new Error(`${first.message} (예비 모델로도 안 됐어요: ${last.message})`);
 }
 
 async function performGeminiFetch(params: {
@@ -188,10 +341,12 @@ async function performGeminiFetch(params: {
   if (settings.geminiUseFamilyProxy) {
     const pin = settings.familyPin.trim();
     if (!pin) {
-      throw new Error('가족 공용 모드가 켜져 있습니다. 설정에서 가족 비밀번호(PIN)를 입력해 주세요.');
+      throw new FatalAiError(
+        '가족 공용 모드가 켜져 있어요. 설정에서 가족 비밀번호(PIN)를 넣어 주세요.'
+      );
     }
     const proxyUrl = resolveFamilyProxyUrl(settings);
-    return fetch(proxyUrl, {
+    return fetchWithTimeout(proxyUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -203,26 +358,45 @@ async function performGeminiFetch(params: {
 
   const apiKey = settings.geminiApiKey.trim();
   if (!apiKey) {
-    throw new Error(
-      'Gemini API 키가 설정되어 있지 않습니다. 설정에서 키를 입력하거나 가족 공용 모드(PIN) / 데모 모드를 이용해 주세요.'
+    throw new FatalAiError(
+      'Gemini API 키가 없어요. 설정에서 키를 넣거나 가족 공용 모드(PIN) / 데모 모드를 써 주세요.'
     );
   }
 
   if (action === 'models') {
-    return fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`
-    );
+    return fetchWithTimeout('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000', {
+      headers: { 'x-goog-api-key': apiKey },
+    });
   }
 
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     model ?? ''
-  )}:${action}?key=${encodeURIComponent(apiKey)}`;
+  )}:${action}`;
 
-  return fetch(endpoint, {
+  return fetchWithTimeout(endpoint, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     body: JSON.stringify(payload ?? {}),
   });
+}
+
+/** 2.5 계열은 생각 예산을 낮게, 3 계열은 thinkingLevel 'low' — 생각 토큰이 본문(JSON)을 잘라먹지 않게 */
+function buildThinkingConfig(model: string): Record<string, unknown> | undefined {
+  const m = model.toLowerCase();
+  if (m.startsWith('gemini-3')) {
+    return { thinkingLevel: 'low' };
+  }
+  if (m.startsWith('gemini-2.5')) {
+    return m.includes('pro') ? { thinkingBudget: 128 } : { thinkingBudget: 0 };
+  }
+  return undefined;
+}
+
+function maxOutputTokensFor(model: string): number {
+  const m = model.toLowerCase();
+  // 2.0 / 1.x 세대는 출력 한도가 8192
+  if (m.startsWith('gemini-2.0') || m.startsWith('gemini-1.')) return 8192;
+  return 16384;
 }
 
 async function callGeminiText(
@@ -230,23 +404,32 @@ async function callGeminiText(
   settings: AuthorSettings,
   jsonMode: boolean
 ): Promise<string> {
-  const candidateModels = buildGeminiCandidateModels(settings.geminiTextModel, [
-    'gemini-2.5-flash',
-    'gemini-2.0-flash',
-  ]);
+  const candidateModels = buildGeminiCandidateModels(
+    settings.geminiTextModel,
+    GEMINI_TEXT_FALLBACKS
+  );
 
+  let firstError: Error | null = null;
   let lastError: Error | null = null;
+  const recordError = (err: Error) => {
+    if (!firstError) firstError = err;
+    lastError = err;
+  };
 
   for (const model of candidateModels) {
-    const attemptModes = jsonMode ? [true, false] : [false];
+    // 400(요청 형식 문제)일 때만 JSON 모드·thinking 설정을 빼고 같은 모델로 한 번 더
+    let simpleMode = false;
+    let rateRetried = false;
 
-    for (const useJsonMime of attemptModes) {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
       const generationConfig: Record<string, unknown> = {
         temperature: 0.85,
-        maxOutputTokens: 8192,
+        maxOutputTokens: maxOutputTokensFor(model),
       };
-      if (useJsonMime) {
-        generationConfig.responseMimeType = 'application/json';
+      if (!simpleMode) {
+        if (jsonMode) generationConfig.responseMimeType = 'application/json';
+        const thinkingConfig = buildThinkingConfig(model);
+        if (thinkingConfig) generationConfig.thinkingConfig = thinkingConfig;
       }
 
       const payload = {
@@ -254,96 +437,91 @@ async function callGeminiText(
         generationConfig,
       };
 
-      for (let retry = 0; retry < 2; retry += 1) {
-        try {
-          const response = await performGeminiFetch({
-            action: 'generateContent',
-            model,
-            payload,
-            settings,
-          });
+      let response: Response;
+      try {
+        response = await performGeminiFetch({
+          action: 'generateContent',
+          model,
+          payload,
+          settings,
+        });
+      } catch (error) {
+        if (error instanceof FatalAiError) throw error;
+        recordError(error instanceof Error ? error : new Error('AI 연결 중 문제가 생겼어요.'));
+        break; // 시간 초과·네트워크 오류 → 다음 모델
+      }
 
-          if (!response.ok) {
-            const errBody = await response.text().catch(() => '');
-            const detail = extractGeminiErrorDetail(errBody);
-            const friendlyMsg = formatGeminiFailureMessage(
-              model,
-              response.status,
-              detail,
-              settings.geminiUseFamilyProxy
-            );
+      if (!response.ok) {
+        const errBody = await response.text().catch(() => '');
+        const info = extractGeminiErrorInfo(errBody);
+        const { message, fatal } = describeGeminiFailure(
+          model,
+          response.status,
+          info,
+          settings.geminiUseFamilyProxy
+        );
+        if (fatal) throw new FatalAiError(message);
 
-            // PIN 오류·서버 미설정·API 키 오류는 즉시 중단
-            if (
-              response.status === 401 ||
-              response.status === 403 ||
-              (settings.geminiUseFamilyProxy && response.status === 503)
-            ) {
-              throw new Error(friendlyMsg);
-            }
+        // 일시적 429 한도 초과 시 1.8초 후 1회 재시도
+        if (response.status === 429 && !rateRetried) {
+          rateRetried = true;
+          await sleep(1800);
+          continue;
+        }
+        // 400(키 문제 제외)은 JSON 모드 없이 한 번 더
+        if (response.status === 400 && !simpleMode && info.code !== 'MODEL_NOT_ALLOWED') {
+          simpleMode = true;
+          continue;
+        }
+        recordError(new Error(message));
+        break; // 404·500·503 등 → 다음 모델
+      }
 
-            // 일시적 429 한도 초과 시 1.8초 후 1회 재시도
-            if (response.status === 429 && retry === 0) {
-              await sleep(1800);
-              continue;
-            }
-
-            lastError = new Error(friendlyMsg);
-            // 400이고 jsonMime 중이었다면 jsonMime 빼고 동일 모델 재시도
-            if (response.status === 400 && useJsonMime) {
-              break;
-            }
-            // 그 외 실패는 다음 모델로 폴백
-            break;
-          }
-
-          const data = (await response.json()) as {
-            candidates?: Array<{
-              content?: {
-                parts?: Array<{ text?: string; thought?: boolean }>;
-              };
-            }>;
+      let data: {
+        candidates?: Array<{
+          finishReason?: string;
+          content?: {
+            parts?: Array<{ text?: string; thought?: boolean }>;
           };
+        }>;
+      };
+      try {
+        data = await readJson(response);
+      } catch (error) {
+        recordError(error instanceof Error ? error : new Error('AI 응답을 읽지 못했어요.'));
+        break;
+      }
 
-          // Gemini 2.5/3 Thinking 모델의 내부 추론(thought: true) 파트를 반드시 제외하고 본문만 추출
-          const parts = data.candidates?.[0]?.content?.parts ?? [];
-          const nonThoughtText = parts
-            .filter((p) => p.thought !== true && typeof p.text === 'string')
-            .map((p) => p.text ?? '')
-            .join('')
-            .trim();
+      // Gemini 2.5/3 Thinking 모델의 내부 추론(thought: true) 파트를 제외하고 본문만 추출
+      const candidate = data.candidates?.[0];
+      const parts = candidate?.content?.parts ?? [];
+      const text = parts
+        .filter((p) => p.thought !== true && typeof p.text === 'string')
+        .map((p) => p.text ?? '')
+        .join('')
+        .trim();
 
-          const fallbackText =
-            nonThoughtText ||
-            parts
-              .map((p) => p.text ?? '')
-              .join('')
-              .trim();
-
-          if (!fallbackText) {
-            lastError = new Error(`Gemini(${model})가 빈 응답을 반환했습니다.`);
-            break;
-          }
-          return fallbackText;
-        } catch (error) {
-          const errObj =
-            error instanceof Error ? error : new Error('Gemini 네트워크 오류');
-          if (
-            errObj.message.includes('유효하지 않') ||
-            errObj.message.includes('비밀번호') ||
-            errObj.message.includes('설정되어 있지 않') ||
-            errObj.message.includes('아직 설정되지')
-          ) {
-            throw errObj;
-          }
-          lastError = errObj;
+      if (candidate?.finishReason === 'MAX_TOKENS') {
+        recordError(new Error(`AI(${model})의 답이 너무 길어 중간에 잘렸어요.`));
+        break;
+      }
+      if (!text) {
+        recordError(new Error(`AI(${model})가 빈 답을 보냈어요.`));
+        break;
+      }
+      if (jsonMode) {
+        try {
+          parseJsonSafely<unknown>(text);
+        } catch {
+          recordError(new Error(`AI(${model})의 답을 해석하지 못했어요.`));
           break;
         }
       }
+      return text;
     }
   }
 
-  throw lastError ?? new Error('Gemini 모델 호출에 모두 실패했습니다.');
+  throw combineErrors(firstError, lastError, 'AI 모델을 모두 불러 보았지만 답을 받지 못했어요.');
 }
 
 async function callOpenAiText(
@@ -370,7 +548,7 @@ async function callOpenAiText(
     body.response_format = { type: 'json_object' };
   }
 
-  const response = await fetch('https://api.openai.com/v1/chat/completions', {
+  const response = await fetchWithTimeout('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -382,18 +560,18 @@ async function callOpenAiText(
   if (!response.ok) {
     const errBody = await response.text().catch(() => '');
     if (response.status === 401) {
-      throw new Error('OpenAI API 키가 유효하지 않습니다.');
+      throw new Error('OpenAI API 키가 맞지 않아요. 설정에서 키를 확인해 주세요.');
     }
     throw new Error(
-      `OpenAI 요청 실패 (HTTP ${response.status})${
+      `연결이 안 됐어요(오류 번호 ${response.status})${
         errBody ? `: ${errBody.slice(0, 180)}` : ''
       }`
     );
   }
 
-  const data = (await response.json()) as {
+  const data = await readJson<{
     choices?: Array<{ message?: { content?: string } }>;
-  };
+  }>(response);
 
   const content = data.choices?.[0]?.message?.content?.trim() ?? '';
   if (!content) {
@@ -771,7 +949,7 @@ interface RawAiStory {
 }
 
 function buildStoryPrompt(input: StoryGenerationInput): string {
-  const ageInfo = AGE_GUIDELINES[input.ageGroup];
+  const ageInfo = getAgeGuideline(input.ageGroup);
   const styleInfo = ART_STYLE_PROMPTS[input.artStyle];
   const charactersText =
     input.selectedCharacters.length > 0
@@ -815,6 +993,15 @@ ${charactersText}
 [세계관]
 ${worldsText}
 
+[집필 원칙 - 반드시 지킬 것]
+- 쪽당 문장 수: ${ageInfo.sentencesPerPage} (영유아 1~2, 유아 2~4, 초등 저학년 4~6문장 기준).
+- 문체는 '~했어요', '~이에요' 같은 해요체로 처음부터 끝까지 통일하세요.
+- 교훈은 문장으로 말하지 말고 주인공의 선택과 행동으로만 보여 주세요. '~을 깨달았어요', '착한 어린이', '~해야 해요' 같은 설교 문장은 쓰지 마세요.
+- 주인공이 어른이나 마법의 도움에 기대지 않고 스스로 생각하고 행동해 문제를 해결하게 하세요.
+- 무섭거나 폭력적인 장면은 대상 연령에 맞게 부드럽게 다루고, 다치거나 겁주는 묘사는 피하세요.
+- 마지막 쪽을 뺀 모든 쪽은 끝 문장이 다음 장을 넘기고 싶게 궁금증을 남기세요(질문, 작은 소리, 무언가 보이기 시작함 등). 마지막 쪽은 포근하게 닫으세요.
+- narrationNote(구연 팁)에는 다음 네 가지를 모두 넣으세요: ① 인물별 목소리(높낮이·빠르기, 예: "토끼는 높고 빠르게"), ② 쉼 위치를 본문 구절과 함께 ∨ 기호로 표시(예: "그때∨ 바스락!"), ③ 힘주어 읽을 낱말 1~2개, ④ 읽으며 할 수 있는 몸짓 하나.
+
 [반환 JSON 스키마 - 반드시 아래 키만 포함한 순수 JSON 객체 반환]
 {
   "title": "동화책 제목 (한국어)",
@@ -827,7 +1014,7 @@ ${worldsText}
       "text": "아이에게 소리 내어 읽어 줄 한국어 본문 (대상 연령 길이 엄수, 의성어·의태어/대화문 자연스럽게 포함)",
       "sceneDescription": "이 페이지 삽화에 대한 한국어 장면 설명",
       "imagePrompt": "Detailed English illustration prompt for this page matching the characterBiblePrompt and art style",
-      "narrationNote": "부모/선생님을 위한 구연 낭독 팁 (한국어)"
+      "narrationNote": "부모/선생님을 위한 구연 팁 (한국어): 인물별 목소리(높낮이·빠르기) / 쉼 위치(∨) / 강조 낱말 / 몸짓 하나"
     }
   ]
 }`;
@@ -943,26 +1130,25 @@ async function callGeminiImageModel(
 
     if (!response.ok) {
       const errText = await response.text().catch(() => '');
-      throw new Error(
-        formatGeminiFailureMessage(
-          model,
-          response.status,
-          extractGeminiErrorDetail(errText),
-          settings.geminiUseFamilyProxy
-        )
+      const { message, fatal } = describeGeminiFailure(
+        model,
+        response.status,
+        extractGeminiErrorInfo(errText),
+        settings.geminiUseFamilyProxy
       );
+      throw fatal ? new FatalAiError(message) : new Error(message);
     }
 
-    const data = (await response.json()) as {
+    const data = await readJson<{
       predictions?: Array<{
         bytesBase64Encoded?: string;
         mimeType?: string;
       }>;
-    };
+    }>(response);
 
     const prediction = data.predictions?.[0];
     if (!prediction?.bytesBase64Encoded) {
-      throw new Error(`Imagen(${model}) 응답에 이미지 데이터가 없습니다.`);
+      throw new Error(`Imagen(${model})이 그림을 보내지 않았어요.`);
     }
     const mime = prediction.mimeType || 'image/png';
     return `data:${mime};base64,${prediction.bytesBase64Encoded}`;
@@ -987,20 +1173,21 @@ async function callGeminiImageModel(
 
     if (!response.ok) {
       const errText = await response.text().catch(() => '');
-      const friendly = formatGeminiFailureMessage(
+      const { message, fatal } = describeGeminiFailure(
         model,
         response.status,
-        extractGeminiErrorDetail(errText),
+        extractGeminiErrorInfo(errText),
         settings.geminiUseFamilyProxy
       );
-      lastNativeErr = new Error(friendly);
+      if (fatal) throw new FatalAiError(message);
+      lastNativeErr = new Error(message);
       if (response.status === 400 && modalities.length === 2) {
         continue;
       }
       throw lastNativeErr;
     }
 
-    const data = (await response.json()) as {
+    const data = await readJson<{
       candidates?: Array<{
         content?: {
           parts?: Array<{
@@ -1010,7 +1197,7 @@ async function callGeminiImageModel(
           }>;
         };
       }>;
-    };
+    }>(response);
 
     const parts = data.candidates?.[0]?.content?.parts ?? [];
     for (const part of parts) {
@@ -1024,11 +1211,11 @@ async function callGeminiImageModel(
       }
     }
 
-    lastNativeErr = new Error(`Gemini(${model}) 응답에서 이미지 데이터를 찾지 못했습니다.`);
+    lastNativeErr = new Error(`Gemini(${model})가 그림을 보내지 않았어요.`);
     break;
   }
 
-  throw lastNativeErr ?? new Error(`Gemini(${model}) 삽화 생성에 실패했습니다.`);
+  throw lastNativeErr ?? new Error(`Gemini(${model})로 삽화를 만들지 못했어요.`);
 }
 
 async function callOpenAiImage(
@@ -1055,7 +1242,7 @@ async function callOpenAiImage(
     body.response_format = 'b64_json';
   }
 
-  const response = await fetch('https://api.openai.com/v1/images/generations', {
+  const response = await fetchWithTimeout('https://api.openai.com/v1/images/generations', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -1067,18 +1254,18 @@ async function callOpenAiImage(
   if (!response.ok) {
     const errText = await response.text().catch(() => '');
     if (response.status === 401) {
-      throw new Error('OpenAI API 키가 유효하지 않습니다.');
+      throw new Error('OpenAI API 키가 맞지 않아요. 설정에서 키를 확인해 주세요.');
     }
     throw new Error(
-      `OpenAI 이미지 생성 실패 (${model}, HTTP ${response.status})${
+      `그림을 만들지 못했어요(오류 번호 ${response.status}, ${model})${
         errText ? `: ${errText.slice(0, 180)}` : ''
       }`
     );
   }
 
-  const data = (await response.json()) as {
+  const data = await readJson<{
     data?: Array<{ b64_json?: string; url?: string }>;
-  };
+  }>(response);
 
   const first = data.data?.[0];
   if (first?.b64_json) {
@@ -1129,29 +1316,23 @@ export async function generateIllustration(params: {
 
   const candidateImageModels = buildGeminiCandidateModels(
     settings.geminiImageModel,
-    ['gemini-2.5-flash-image', 'imagen-4.0-generate-001', 'imagen-3.0-generate-002']
+    GEMINI_IMAGE_FALLBACKS
   );
 
+  let firstError: Error | null = null;
   let lastError: Error | null = null;
   for (const model of candidateImageModels) {
     try {
       return await callGeminiImageModel(model, fullPrompt, settings);
     } catch (error) {
-      const errObj =
-        error instanceof Error ? error : new Error('Gemini 이미지 생성 오류');
-      if (
-        errObj.message.includes('유효하지 않') ||
-        errObj.message.includes('비밀번호') ||
-        errObj.message.includes('설정되어 있지 않') ||
-        errObj.message.includes('아직 설정되지')
-      ) {
-        throw errObj;
-      }
+      if (error instanceof FatalAiError) throw error;
+      const errObj = error instanceof Error ? error : new Error('삽화를 만들지 못했어요.');
+      if (!firstError) firstError = errObj;
       lastError = errObj;
     }
   }
 
-  throw lastError ?? new Error('Gemini 이미지 생성에 실패했습니다.');
+  throw combineErrors(firstError, lastError, '삽화를 만들지 못했어요.');
 }
 
 // --- Manuscript Coaching ---
@@ -1221,7 +1402,7 @@ function buildDemoCoachingFeedback(params: {
   const strengths: string[] = [];
   if (longCount === 0 && rhythm.sentenceCount > 0) {
     strengths.push(
-      `${AGE_GUIDELINES[ageGroup].label} 독자가 숨을 고르며 듣기에 문장 길이가 아주 알맞아요.`
+      `${getAgeGuideline(ageGroup).label} 독자가 숨을 고르며 듣기에 문장 길이가 아주 알맞아요.`
     );
   }
   if (rhythm.detectedMimeticWords.length > 0) {
@@ -1295,17 +1476,22 @@ export async function coachManuscript(params: {
     return buildDemoCoachingFeedback({ bookTitle, ageGroup, pageText });
   }
 
-  const ageInfo = AGE_GUIDELINES[ageGroup];
+  const ageInfo = getAgeGuideline(ageGroup);
   const prompt = `당신은 다정하고 통찰력 있는 아동문학 수석 편집자입니다.
 작가가 쓴 동화 원고를 소리 내어 읽는 구연 관점에서 꼼꼼히 읽고 아래 JSON 형식으로 코칭해 주세요.
 
 [작품 정보]
 - 제목: ${bookTitle}
-- 대상 연령: ${ageInfo.label} (${ageInfo.guide})
+- 대상 연령: ${ageInfo.label} (${ageInfo.guide}, 쪽당 ${ageInfo.sentencesPerPage})
 ${fullSummary ? `- 전체 줄거리 맥락: ${fullSummary}` : ''}
 
 [코칭 대상 원고]
 ${pageText}
+
+[코칭 원칙]
+- 고칠 점은 가장 중요한 1~2개만 고르고, 고칠 문장은 원고에서 그대로 따옴표로 인용한 뒤 어떻게 바꾸면 좋을지 말해 주세요.
+- 리라이팅 예시는 작가의 문체·말투·낱말 고르는 버릇을 그대로 살리고, 필요한 곳만 손보세요.
+- 점수 기준(모든 항목 공통): 5 = 그대로 투고해도 됨, 4 = 작은 손질만 필요, 3 = 출판 전에 손볼 곳이 있음, 2 = 구조를 손질해야 함, 1 = 다시 쓰기를 권함.
 
 [반환 JSON 스키마]
 {
@@ -1318,7 +1504,7 @@ ${pageText}
     "pageTurning": 1~5 정수
   },
   "strengths": ["잘 쓴 점 2~3가지"],
-  "improvements": ["구체적이고 다정한 개선 제안 2~3가지"],
+  "improvements": ["가장 중요한 고칠 점 1~2가지 (고칠 문장을 그대로 인용하고 바꿀 방향 제시)"],
   "rewriteSuggestion": "원고의 매력을 살리면서 리듬과 그림을 더한 리라이팅 예시",
   "encouragement": "작가를 응원하는 한 마디"
 }`;
@@ -1366,15 +1552,18 @@ export async function coachLessonPractice(params: {
   userAnswer: string;
   demoFeedback: string;
   settings: AuthorSettings;
+  /** 대상 연령 (없으면 설정의 기본 연령) */
+  ageGroup?: AgeGroup;
 }): Promise<string> {
   const { lessonTitle, practicePrompt, userAnswer, demoFeedback, settings } = params;
+  const ageGroup: AgeGroup = params.ageGroup ?? settings.defaultAgeGroup ?? 'kindergarten';
   const trimmedAnswer = userAnswer.trim();
   if (!trimmedAnswer) {
     throw new Error('실습 답안을 작성한 뒤 첨삭을 요청해 주세요.');
   }
 
   if (settings.provider === 'demo') {
-    const rhythm = analyzeStoryRhythm(trimmedAnswer, 'kindergarten');
+    const rhythm = analyzeStoryRhythm(trimmedAnswer, ageGroup);
     const hasQuote = /["“'‘].+?["”'’]/.test(trimmedAnswer);
     const notes: string[] = [];
 
@@ -1398,10 +1587,15 @@ export async function coachLessonPractice(params: {
     return `${customLine}${demoFeedback}`;
   }
 
+  const ageInfo = getAgeGuideline(ageGroup);
   const prompt = `당신은 다정한 동화 창작 아카데미 멘토입니다.
-수강생이 아래 실습 과제를 작성했습니다. 잘한 점을 먼저 구체적으로 칭찬하고, 더 매력적인 동화 문장으로 다듬을 팁과 짧은 수정 예시를 4~6문장 내외로 따뜻하게 조언해 주세요.
+수강생이 아래 실습 과제를 작성했습니다. 다음 순서로 4~6문장 내외로 따뜻하게 조언해 주세요.
+1) 먼저 과제 조건(분량, 꼭 넣으라는 요소, 형식 등)을 지켰는지 한 문장으로 확인하고, 빠진 조건이 있으면 무엇인지 짚어 주세요.
+2) 잘한 점을 답안의 구절을 인용해 구체적으로 칭찬하세요.
+3) 더 매력적인 동화 문장으로 다듬을 팁 한 가지와 짧은 수정 예시를 주세요. 수강생의 문체는 살려 주세요.
 
 - 레슨 제목: ${lessonTitle}
+- 대상 연령: ${ageInfo.label} (${ageInfo.guide})
 - 실습 과제: ${practicePrompt}
 - 수강생 답안:
 ${trimmedAnswer}`;
@@ -1445,6 +1639,7 @@ function classifyGeminiModels(rawModels: unknown[]): DiscoveredGeminiModels {
     if (
       lower.includes('imagen') ||
       lower.includes('-image') ||
+      lower.includes('nano-banana') ||
       lower.includes('image-preview') ||
       methods.includes('predict')
     ) {
@@ -1473,15 +1668,14 @@ export async function fetchAvailableGeminiModels(
   if (!trimmed) {
     throw new Error('Gemini API 키를 먼저 입력해 주세요.');
   }
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(
-      trimmed
-    )}`
+  const response = await fetchWithTimeout(
+    'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000',
+    { headers: { 'x-goog-api-key': trimmed } }
   );
   if (!response.ok) {
-    throw new Error(`모델 목록 조회 실패 (HTTP ${response.status})`);
+    throw new Error(`모델 목록을 받지 못했어요(오류 번호 ${response.status})`);
   }
-  const data = (await response.json()) as { models?: unknown[] };
+  const data = await readJson<{ models?: unknown[] }>(response);
   return classifyGeminiModels(Array.isArray(data.models) ? data.models : []);
 }
 
@@ -1503,7 +1697,7 @@ export async function testFamilyProxyConnection(
 
   const url = resolveFamilyProxyUrl({ familyProxyBaseUrl });
   try {
-    const response = await fetch(url, {
+    const response = await fetchWithTimeout(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -1514,7 +1708,7 @@ export async function testFamilyProxyConnection(
 
     const data = (await response.json().catch(() => ({}))) as {
       models?: unknown[];
-      error?: { message?: string };
+      error?: { message?: string; code?: string | number };
     };
 
     if (response.ok) {
@@ -1527,17 +1721,21 @@ export async function testFamilyProxyConnection(
       };
     }
 
+    if (data.error?.code === 'NOT_CONFIGURED') {
+      return { ok: false, message: '가족 서버 준비가 덜 됐어요. 관리자에게 알려 주세요.' };
+    }
+    if (response.status === 401) {
+      return { ok: false, message: '가족 비밀번호(PIN)가 맞지 않아요. 다시 확인해 주세요.' };
+    }
     return {
       ok: false,
-      message:
-        data.error?.message ||
-        `가족 공용 서버 확인 실패 (HTTP ${response.status})`,
+      message: data.error?.message || `연결이 안 됐어요(오류 번호 ${response.status})`,
     };
   } catch (error) {
     return {
       ok: false,
-      message: `가족 공용 서버에 연결하지 못했습니다: ${
-        error instanceof Error ? error.message : '네트워크 오류'
+      message: `가족 서버에 연결하지 못했어요: ${
+        error instanceof Error ? error.message : '인터넷 연결을 확인해 주세요.'
       }`,
     };
   }
@@ -1562,13 +1760,12 @@ export async function testApiConnection(
 
   try {
     if (provider === 'gemini') {
-      const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(
-          trimmed
-        )}`
+      const response = await fetchWithTimeout(
+        'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000',
+        { headers: { 'x-goog-api-key': trimmed } }
       );
       if (response.ok) {
-        const data = (await response.json()) as { models?: unknown[] };
+        const data = await readJson<{ models?: unknown[] }>(response);
         const rawList = Array.isArray(data.models) ? data.models : [];
         const discoveredModels = classifyGeminiModels(rawList);
         return {
@@ -1580,16 +1777,16 @@ export async function testApiConnection(
       if (response.status === 400 || response.status === 401 || response.status === 403) {
         return {
           ok: false,
-          message: 'Gemini API 키가 올바르지 않거나 권한이 제한되어 있습니다.',
+          message: 'Gemini API 키가 맞지 않거나 권한이 없어요. 키를 다시 확인해 주세요.',
         };
       }
       return {
         ok: false,
-        message: `Gemini 연결 확인 실패 (HTTP ${response.status})`,
+        message: `연결이 안 됐어요(오류 번호 ${response.status})`,
       };
     }
 
-    const response = await fetch('https://api.openai.com/v1/models', {
+    const response = await fetchWithTimeout('https://api.openai.com/v1/models', {
       headers: {
         Authorization: `Bearer ${trimmed}`,
       },
@@ -1608,12 +1805,12 @@ export async function testApiConnection(
     }
     return {
       ok: false,
-      message: `OpenAI 연결 확인 실패 (HTTP ${response.status})`,
+      message: `연결이 안 됐어요(오류 번호 ${response.status})`,
     };
   } catch (error) {
     return {
       ok: false,
-      message: `네트워크 오류로 연결을 확인하지 못했습니다: ${
+      message: `연결을 확인하지 못했어요: ${
         error instanceof Error ? error.message : '알 수 없는 오류'
       }`,
     };

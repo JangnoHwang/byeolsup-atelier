@@ -140,7 +140,7 @@ export function LibraryView({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
           {filteredBooks.map((book) => {
-            const ageMeta = AGE_GROUP_META[book.ageGroup];
+            const ageMeta = AGE_GROUP_META[book.ageGroup] ?? AGE_GROUP_META.kindergarten;
             const styleMeta = ART_STYLE_PRESETS.find((s) => s.id === book.artStyle);
             return (
               <article
@@ -245,10 +245,10 @@ export function LibraryView({
                         type="button"
                         onClick={async () => {
                           if (
-                            window.confirm(`《${book.title}》을(를) 서재에서 지울까요?`)
+                            window.confirm(`《${book.title}》 책을 지울까요? 지운 책은 되살릴 수 없어요.`)
                           ) {
                             await onDeleteBook(book.id);
-                            onNotify('동화책을 서재에서 정리했어요.');
+                            onNotify('책을 지웠어요.');
                           }
                         }}
                         className="inline-flex items-center gap-1 text-[#B35638] hover:underline cursor-pointer"

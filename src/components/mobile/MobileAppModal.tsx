@@ -85,7 +85,7 @@ export function MobileAppModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-[#2F2822]/65 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-      <div className="w-full max-w-2xl bg-[#FFFDF9] border border-[#E8DFD1] rounded-3xl shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col">
+      <div className="w-full max-w-2xl bg-[#FFFDF9] border border-[#E8DFD1] rounded-3xl shadow-2xl overflow-hidden my-auto max-h-[92dvh] flex flex-col">
         {/* 헤더 */}
         <div className="px-6 py-4 bg-[#FAF6EE] border-b border-[#EFE7DA] flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -104,10 +104,10 @@ export function MobileAppModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl border border-[#E8DFD1] bg-[#FFFDF9] hover:bg-[#F3ECE0] text-[#6B5E52] cursor-pointer"
+            className="inline-flex items-center justify-center min-h-11 min-w-11 rounded-xl border border-[#E8DFD1] bg-[#FFFDF9] hover:bg-[#F3ECE0] text-[#6B5E52] cursor-pointer"
             aria-label="스마트폰 앱 안내 닫기"
           >
-            <X className="w-4.5 h-4.5" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 
@@ -117,15 +117,15 @@ export function MobileAppModal({
             <div className="rounded-2xl bg-[#EAF1EB] border border-[#C9DEC9] p-4 flex items-center gap-3 text-sm text-[#3C5B42]">
               <CheckCircle2 className="w-5 h-5 shrink-0" />
               <span>
-                현재 스마트폰 앱(전체 화면) 모드로 멋지게 실행 중입니다!
+                지금 앱(전체 화면)으로 실행 중이에요!
               </span>
             </div>
           ) : deferredPrompt ? (
             <div className="rounded-2xl bg-[#F9EAE4] border border-[#ECCAC0] p-4 flex flex-wrap items-center justify-between gap-3">
               <div className="text-xs sm:text-sm text-[#2F2822]">
-                <strong className="text-[#B35638]">원클릭 앱 설치 준비 완료!</strong>
+                <strong className="text-[#B35638]">바로 설치할 수 있어요</strong>
                 <p className="text-xs text-[#6B5E52] mt-0.5">
-                  버튼을 누르면 홈 화면에 「별숲 아틀리에」 앱이 바로 설치됩니다.
+                  버튼을 누르면 홈 화면에 「별숲 아틀리에」 아이콘이 생겨요.
                 </p>
               </div>
               <button
@@ -164,7 +164,7 @@ export function MobileAppModal({
                 <span>같은 Wi-Fi에서 바로 열기</span>
               </div>
               <p className="text-xs text-[#6B5E52] leading-relaxed">
-                PC에서 <strong>스마트폰_연결_열기.bat</strong>을 실행한 뒤, 와이프분 폰 카메라로 왼쪽 QR코드를 찍으면 바로 접속됩니다. (클라우드 배포 주소가 있다면 아래 칸에 붙여넣어 QR을 만들 수 있어요.)
+                PC에서 <strong>스마트폰_연결_열기.bat</strong>을 실행한 뒤, 휴대폰 카메라로 QR코드를 찍으면 바로 열려요. (인터넷 주소가 있다면 아래 칸에 붙여 넣어 QR을 만들 수 있어요.)
               </p>
 
               <div className="flex gap-2">
@@ -194,7 +194,7 @@ export function MobileAppModal({
                 [
                   { id: 'ios', label: '아이폰 (Safari)' },
                   { id: 'android', label: '갤럭시 (Chrome)' },
-                  { id: 'apk', label: 'APK · 무료 배포' },
+                  { id: 'apk', label: '관리자용' },
                 ] as { id: GuideTab; label: string }[]
               ).map((tab) => (
                 <button
@@ -231,7 +231,7 @@ export function MobileAppModal({
                   </li>
                 </ol>
                 <p className="text-[11px] text-[#44634A] bg-[#EAF1EB] rounded-xl px-3 py-2">
-                  팁: 무료 HTTPS 주소(Vercel/Netlify)에 올려두면 집 밖 카페에서도 오프라인·동화구연까지 앱처럼 실행됩니다!
+                  팁: 인터넷 주소(https://…)로 열어 두면 집 밖에서도 앱처럼 쓸 수 있어요.
                 </p>
               </div>
             )}
@@ -248,11 +248,11 @@ export function MobileAppModal({
                     <strong>“홈 화면에 추가”</strong>를 선택합니다.
                   </li>
                   <li>
-                    바탕화면에 <strong>별숲 아틀리에</strong> 아이콘이 생기면 주소창 없는 전체 화면 앱으로 열립니다!
+                    홈 화면에 <strong>별숲 아틀리에</strong> 아이콘이 생기면, 주소창 없는 전체 화면 앱으로 열려요.
                   </li>
                 </ol>
                 <p className="text-[11px] text-[#8A6719] bg-[#FCF4DF] rounded-xl px-3 py-2">
-                  참고: 로컬 HTTP(`http://192.168...`)에서는 “홈 화면에 추가”로 설치되며, HTTPS(Vercel/Netlify) 주소에서는 정식 PWA “앱 설치” 배너가 뜹니다.
+                  참고: 집 와이파이 주소(http://192.168…)로 열면 “홈 화면에 추가”만 보이고, 인터넷 주소(https://…)로 열면 “앱 설치”도 보여요.
                 </p>
               </div>
             )}
@@ -264,8 +264,8 @@ export function MobileAppModal({
                 </p>
                 <div className="space-y-2 text-[#6B5E52] leading-relaxed">
                   <p>
-                    1. <strong>안드로이드 정식 앱 프로젝트(`android/`)</strong>와{' '}
-                    <strong>자동 APK 빌드 설정(`.github/workflows/build-android-apk.yml`)</strong>이 이미 프로젝트에 포함되어 있습니다.
+                    1. <strong>안드로이드 앱 프로젝트(android 폴더)</strong>와{' '}
+                    <strong>자동 APK 만들기 설정(.github/workflows/build-android-apk.yml)</strong>이 이미 프로젝트에 들어 있어요.
                   </p>
                   <p>
                     2. GitHub 저장소에 올리면 <strong>Actions 탭</strong>에서 설치용{' '}

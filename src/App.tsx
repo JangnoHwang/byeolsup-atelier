@@ -45,7 +45,16 @@ function resolveInitialTab(): NavTab {
 }
 
 export default function App() {
-  const store = useAtelierStore();
+  const [toast, setToast] = useState<string | null>(null);
+
+  const notify = useCallback((message: string) => {
+    setToast(message);
+    window.setTimeout(() => {
+      setToast((prev) => (prev === message ? null : prev));
+    }, 3600);
+  }, []);
+
+  const store = useAtelierStore({ onStorageError: notify });
 
   const [activeTab, setActiveTab] = useState<NavTab>(resolveInitialTab);
   const [selectedWorkshopBookId, setSelectedWorkshopBookId] = useState<
@@ -59,14 +68,6 @@ export default function App() {
   const [mobileModalOpen, setMobileModalOpen] = useState(false);
   const [deferredInstallPrompt, setDeferredInstallPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
-
-  const notify = useCallback((message: string) => {
-    setToast(message);
-    window.setTimeout(() => {
-      setToast((prev) => (prev === message ? null : prev));
-    }, 3600);
-  }, []);
 
   useEffect(() => {
     const theme = store.settings.theme ?? 'paper';
@@ -180,7 +181,16 @@ export default function App() {
             provider={store.settings.provider}
           />
 
-          <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-7 py-6 sm:py-8 pb-28 lg:pb-10">
+          <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-7 py-6 sm:py-8 pb-[calc(7rem+env(safe-area-inset-bottom))] lg:pb-10">
+            {store.loadError && (
+              <div
+                role="alert"
+                className="mb-5 rounded-2xl border border-[#E8B4A0] bg-[#FDF1EC] px-4 py-3 text-sm text-[#7A3B22]"
+              >
+                {store.loadError}
+              </div>
+            )}
+
             {activeTab === 'home' && (
               <AtelierHome
                 authorName={store.settings.authorName}
@@ -304,7 +314,7 @@ export default function App() {
         {toast && (
           <div
             role="status"
-            className="fixed bottom-24 lg:bottom-6 right-4 sm:right-6 z-50 max-w-sm rounded-2xl bg-[#2F2822] text-[#FFFDF9] px-4 py-3 text-xs sm:text-sm font-medium shadow-xl border border-[#4D4238]"
+            className="fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] lg:bottom-6 right-4 sm:right-6 z-50 max-w-sm rounded-2xl bg-[#2F2822] text-[#FFFDF9] px-4 py-3 text-xs sm:text-sm font-medium shadow-xl border border-[#4D4238]"
           >
             {toast}
           </div>

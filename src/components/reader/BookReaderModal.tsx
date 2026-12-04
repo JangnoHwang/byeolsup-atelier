@@ -57,8 +57,16 @@ export function BookReaderModal({
 
   const autoAdvanceRef = useRef(autoAdvance);
   autoAdvanceRef.current = autoAdvance;
-  const isReadingRef = useRef(isReading);
-  isReadingRef.current = isReading;
+  // 읽는 중 설정을 바꾸면 다음 문장/쪽부터 최신 값을 쓰도록 ref 로 들고 있는다
+  const ttsRateRef = useRef(ttsRate);
+  ttsRateRef.current = ttsRate;
+  const voicePresetRef = useRef(voicePreset);
+  voicePresetRef.current = voicePreset;
+  const selectedVoiceURIRef = useRef(selectedVoiceURI);
+  selectedVoiceURIRef.current = selectedVoiceURI;
+  // isReading 은 정지 순간 바로 false 가 되어야 하므로 ref 를 직접 관리한다
+  const isReadingRef = useRef(false);
+  const autoAdvanceTimerRef = useRef<number | null>(null);
   const speechStartedAtRef = useRef<number>(0);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -84,22 +92,44 @@ export function BookReaderModal({
     });
     return () => {
       active = false;
+      isReadingRef.current = false;
+      if (autoAdvanceTimerRef.current !== null) {
+        window.clearTimeout(autoAdvanceTimerRef.current);
+        autoAdvanceTimerRef.current = null;
+      }
       stopSpeaking();
     };
   }, []);
 
+  const setReading = useCallback((value: boolean) => {
+    isReadingRef.current = value;
+    setIsReading(value);
+  }, []);
+
+  const clearAutoAdvanceTimer = useCallback(() => {
+    if (autoAdvanceTimerRef.current !== null) {
+      window.clearTimeout(autoAdvanceTimerRef.current);
+      autoAdvanceTimerRef.current = null;
+    }
+  }, []);
+
   const stopPlayback = useCallback(() => {
+    isReadingRef.current = false;
+    clearAutoAdvanceTimer();
     stopSpeaking();
     setIsReading(false);
     setActiveSegmentIdx(-1);
-  }, []);
+  }, [clearAutoAdvanceTimer]);
+
+  const speakCurrentSpreadRef = useRef<(idx: number) => void>(() => {});
 
   const speakCurrentSpread = useCallback(
     (targetSpreadIdx: number) => {
+      clearAutoAdvanceTimer();
       setTtsError('');
       if (!isSpeechSupported()) {
-        setTtsError('현재 브라우저는 음성 낭독(Web Speech API)을 지원하지 않습니다.');
-        setIsReading(false);
+        setTtsError('이 브라우저는 읽어 주기를 지원하지 않아요.');
+        setReading(false);
         return;
       }
 
@@ -115,19 +145,19 @@ export function BookReaderModal({
       }
 
       if (!textToRead.trim()) {
-        setIsReading(false);
+        setReading(false);
         return;
       }
 
-      setIsReading(true);
+      setReading(true);
       setActiveSegmentIdx(0);
       speechStartedAtRef.current = Date.now();
 
       speakSegments({
         text: textToRead,
-        rate: ttsRate,
-        preset: voicePreset,
-        voiceURI: selectedVoiceURI || undefined,
+        rate: ttsRateRef.current,
+        preset: voicePresetRef.current,
+        voiceURI: selectedVoiceURIRef.current || undefined,
         onSegmentStart: (idx) => {
           setActiveSegmentIdx(idx);
         },
@@ -142,24 +172,27 @@ export function BookReaderModal({
           ) {
             const nextIdx = targetSpreadIdx + 1;
             setSpreadIndex(nextIdx);
-            window.setTimeout(() => {
+            clearAutoAdvanceTimer();
+            autoAdvanceTimerRef.current = window.setTimeout(() => {
+              autoAdvanceTimerRef.current = null;
               if (isReadingRef.current) {
-                speakCurrentSpread(nextIdx);
+                speakCurrentSpreadRef.current(nextIdx);
               }
             }, 420);
           } else {
-            setIsReading(false);
+            setReading(false);
           }
         },
         onError: (err) => {
           setTtsError(err);
-          setIsReading(false);
+          setReading(false);
           setActiveSegmentIdx(-1);
         },
       });
     },
-    [book, selectedVoiceURI, totalSpreads, ttsRate, voicePreset]
+    [book, clearAutoAdvanceTimer, setReading, totalSpreads]
   );
+  speakCurrentSpreadRef.current = speakCurrentSpread;
 
   const togglePlay = () => {
     if (isReading) {
@@ -195,7 +228,7 @@ export function BookReaderModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [goToSpread, onClose, spreadIndex, stopPlayback]);
 
-  const ageMeta = AGE_GROUP_META[book.ageGroup];
+  const ageMeta = AGE_GROUP_META[book.ageGroup] ?? AGE_GROUP_META.kindergarten;
   const styleMeta = ART_STYLE_PRESETS.find((s) => s.id === book.artStyle);
 
   const handlePrintClick = (layout: PrintLayoutMode) => {

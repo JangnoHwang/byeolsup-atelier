@@ -1,7 +1,10 @@
+import { timingSafeEqual } from 'node:crypto';
+
 interface IncomingReq {
   method?: string;
   headers: Record<string, string | string[] | undefined>;
   body?: unknown;
+  socket?: { remoteAddress?: string };
 }
 
 interface OutgoingRes {
@@ -17,13 +20,37 @@ interface ProxyRequestBody {
   payload?: unknown;
 }
 
-const ALLOWED_MODEL_RE = /^[a-zA-Z0-9._-]+$/;
+// Google은 모델을 자주 새로 내고 옛 모델을 닫는다(예: 2026-12-01 gemini-2.5-flash 종료).
+// 그래서 고정 목록 대신 Gemini 계열 이름(gemini-…, imagen-…)은 허용하고,
+// 요금이 아주 비싼 'ultra' 계열과 이상한 이름만 막는다.
+const MODEL_NAME_RE = /^(gemini|imagen)-[a-z0-9][a-z0-9.-]{1,60}$/;
+const BLOCKED_MODEL_RE = /ultra/i;
 
-function setCorsHeaders(res: OutgoingRes): void {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Family-Pin');
+function isAllowedModel(model: string): boolean {
+  return MODEL_NAME_RE.test(model) && !BLOCKED_MODEL_RE.test(model);
 }
+
+const MAX_OUTPUT_TOKENS_CAP = 32768;
+const MAX_BODY_BYTES = 8 * 1024 * 1024;
+const UPSTREAM_TIMEOUT_MS = 55_000;
+
+// 이 앱의 기본 배포 주소(src/services/aiService.ts DEFAULT_FAMILY_PROXY_ORIGIN 과 같게 유지)
+const APP_ORIGIN = 'https://byeolsup-atelier.vercel.app';
+const APP_PREVIEW_ORIGIN_RE = /^https:\/\/byeolsup-atelier(-[a-z0-9-]+)?\.vercel\.app$/i;
+const LOCAL_ORIGIN_RES: RegExp[] = [
+  /^https:\/\/localhost$/i,
+  /^capacitor:\/\/localhost$/i,
+  /^http:\/\/localhost(:\d+)?$/i,
+  /^http:\/\/127\.0\.0\.1(:\d+)?$/,
+  /^http:\/\/192\.168\.\d{1,3}\.\d{1,3}(:\d+)?$/,
+  /^http:\/\/10\.\d{1,3}\.\d{1,3}\.\d{1,3}(:\d+)?$/,
+];
+
+// PIN 실패 제한 (같은 서버 인스턴스 메모리 기준)
+const FAIL_WINDOW_MS = 15 * 60 * 1000;
+const FAIL_LIMIT = 10;
+const FAIL_DELAY_MS = 1500;
+const pinFailures = new Map<string, { count: number; firstAt: number }>();
 
 function getHeader(req: IncomingReq, name: string): string {
   const lower = name.toLowerCase();
@@ -34,6 +61,66 @@ function getHeader(req: IncomingReq, name: string): string {
     }
   }
   return '';
+}
+
+function isAllowedOrigin(origin: string, req: IncomingReq): boolean {
+  if (!origin) return false;
+  if (origin === APP_ORIGIN || APP_PREVIEW_ORIGIN_RE.test(origin)) return true;
+  const host = getHeader(req, 'host');
+  if (host && origin.toLowerCase() === `https://${host.toLowerCase()}`) return true;
+  return LOCAL_ORIGIN_RES.some((re) => re.test(origin));
+}
+
+function setCorsHeaders(req: IncomingReq, res: OutgoingRes): void {
+  const origin = getHeader(req, 'origin');
+  if (!isAllowedOrigin(origin, req)) return;
+  res.setHeader('Access-Control-Allow-Origin', origin);
+  res.setHeader('Vary', 'Origin');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Family-Pin');
+  res.setHeader('Access-Control-Max-Age', '600');
+}
+
+function getClientIp(req: IncomingReq): string {
+  const forwarded = getHeader(req, 'x-forwarded-for');
+  const first = forwarded.split(',')[0]?.trim();
+  return first || req.socket?.remoteAddress || 'unknown';
+}
+
+function pinMatches(provided: string, expected: string): boolean {
+  const a = new TextEncoder().encode(provided);
+  const b = new TextEncoder().encode(expected);
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
+function isLockedOut(ip: string, now: number): boolean {
+  const entry = pinFailures.get(ip);
+  if (!entry) return false;
+  if (now - entry.firstAt > FAIL_WINDOW_MS) {
+    pinFailures.delete(ip);
+    return false;
+  }
+  return entry.count >= FAIL_LIMIT;
+}
+
+function recordFailure(ip: string, now: number): void {
+  const entry = pinFailures.get(ip);
+  if (!entry || now - entry.firstAt > FAIL_WINDOW_MS) {
+    pinFailures.set(ip, { count: 1, firstAt: now });
+  } else {
+    entry.count += 1;
+  }
+  // 메모리가 끝없이 늘지 않도록 오래된 기록 정리
+  if (pinFailures.size > 5000) {
+    for (const [key, val] of pinFailures) {
+      if (now - val.firstAt > FAIL_WINDOW_MS) pinFailures.delete(key);
+    }
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function parseBody(raw: unknown): ProxyRequestBody {
@@ -51,8 +138,32 @@ function parseBody(raw: unknown): ProxyRequestBody {
   return {};
 }
 
+function clampGenerationConfig(payload: unknown): unknown {
+  if (!payload || typeof payload !== 'object') return payload ?? {};
+  const p = payload as Record<string, unknown>;
+  const gc = p.generationConfig;
+  if (gc && typeof gc === 'object') {
+    const config = gc as Record<string, unknown>;
+    const max = config.maxOutputTokens;
+    if (typeof max === 'number' && (!Number.isFinite(max) || max > MAX_OUTPUT_TOKENS_CAP)) {
+      return { ...p, generationConfig: { ...config, maxOutputTokens: MAX_OUTPUT_TOKENS_CAP } };
+    }
+  }
+  return p;
+}
+
+async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export default async function handler(req: IncomingReq, res: OutgoingRes): Promise<void> {
-  setCorsHeaders(res);
+  setCorsHeaders(req, res);
 
   if (req.method === 'OPTIONS') {
     res.status(204).end();
@@ -60,7 +171,7 @@ export default async function handler(req: IncomingReq, res: OutgoingRes): Promi
   }
 
   if (req.method !== 'POST') {
-    res.status(405).json({ error: { message: 'POST 요청만 지원합니다.' } });
+    res.status(405).json({ error: { message: 'POST 요청만 받아요.' } });
     return;
   }
 
@@ -68,22 +179,44 @@ export default async function handler(req: IncomingReq, res: OutgoingRes): Promi
   const familyPin = (process.env.FAMILY_PIN ?? '').trim();
 
   if (!geminiApiKey || !familyPin) {
-    res.status(503).json({
+    res.status(500).json({
       error: {
-        message:
-          '서버에 GEMINI_API_KEY 또는 FAMILY_PIN 환경변수가 아직 설정되지 않았습니다. Vercel 프로젝트 Settings → Environment Variables에서 두 항목을 추가해 주세요.',
+        code: 'NOT_CONFIGURED',
+        message: '가족 서버 준비가 덜 됐어요. 관리자에게 알려 주세요.',
+      },
+    });
+    return;
+  }
+
+  const ip = getClientIp(req);
+  const now = Date.now();
+  if (isLockedOut(ip, now)) {
+    res.status(429).json({
+      error: {
+        code: 'TOO_MANY_PIN_FAILURES',
+        message: '비밀번호를 여러 번 틀렸어요. 15분 뒤에 다시 해 주세요.',
       },
     });
     return;
   }
 
   const providedPin = getHeader(req, 'x-family-pin');
-  if (!providedPin || providedPin !== familyPin) {
+  if (!providedPin || !pinMatches(providedPin, familyPin)) {
+    recordFailure(ip, now);
+    await sleep(FAIL_DELAY_MS);
     res.status(401).json({
       error: {
-        message: '가족 비밀번호(PIN)가 일치하지 않습니다.',
+        code: 'BAD_PIN',
+        message: '가족 비밀번호(PIN)가 맞지 않아요.',
       },
     });
+    return;
+  }
+  pinFailures.delete(ip);
+
+  const contentLength = Number(getHeader(req, 'content-length') || '0');
+  if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
+    res.status(413).json({ error: { message: '보낸 내용이 너무 커요.' } });
     return;
   }
 
@@ -92,50 +225,55 @@ export default async function handler(req: IncomingReq, res: OutgoingRes): Promi
 
   try {
     if (action === 'status' || action === 'models') {
-      const upstream = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(
-          geminiApiKey
-        )}`
+      const upstream = await fetchWithTimeout(
+        'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000',
+        { headers: { 'x-goog-api-key': geminiApiKey } }
       );
       const data = (await upstream.json().catch(() => ({}))) as unknown;
       res.status(upstream.status).json(data);
       return;
     }
 
-    const model = typeof body.model === 'string' ? body.model.trim() : '';
-    if (!model || !ALLOWED_MODEL_RE.test(model)) {
+    if (action !== 'generateContent' && action !== 'predict') {
       res.status(400).json({
-        error: { message: '올바른 Gemini 모델 이름이 필요합니다.' },
+        error: { message: '지원하지 않는 요청이에요.' },
       });
       return;
     }
 
-    if (action !== 'generateContent' && action !== 'predict') {
+    const model = typeof body.model === 'string' ? body.model.trim() : '';
+    if (!model || !isAllowedModel(model)) {
       res.status(400).json({
-        error: { message: '지원하지 않는 요청 action입니다.' },
+        error: { code: 'MODEL_NOT_ALLOWED', message: '가족 서버에서 쓸 수 없는 모델이에요.' },
       });
+      return;
+    }
+
+    const payloadText = JSON.stringify(clampGenerationConfig(body.payload));
+    if (payloadText.length > MAX_BODY_BYTES) {
+      res.status(413).json({ error: { message: '보낸 내용이 너무 커요.' } });
       return;
     }
 
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
       model
-    )}:${action}?key=${encodeURIComponent(geminiApiKey)}`;
+    )}:${action}`;
 
-    const upstream = await fetch(endpoint, {
+    const upstream = await fetchWithTimeout(endpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body.payload ?? {}),
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiApiKey },
+      body: payloadText,
     });
 
     const data = (await upstream.json().catch(() => ({}))) as unknown;
     res.status(upstream.status).json(data);
   } catch (error) {
-    res.status(502).json({
+    const aborted = error instanceof Error && error.name === 'AbortError';
+    res.status(aborted ? 504 : 502).json({
       error: {
-        message:
-          error instanceof Error
-            ? `프록시 통신 오류: ${error.message}`
-            : '프록시 서버 통신 중 오류가 발생했습니다.',
+        message: aborted
+          ? 'AI 응답이 너무 오래 걸려요. 잠시 뒤 다시 해 주세요.'
+          : '가족 서버가 AI와 연결하지 못했어요. 잠시 뒤 다시 해 주세요.',
       },
     });
   }

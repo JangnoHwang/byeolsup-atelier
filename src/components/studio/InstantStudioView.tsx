@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   BookOpen,
@@ -27,6 +27,20 @@ import type {
   StudioSeedDraft,
   WorldCard,
 } from '../../types';
+
+/** 최신 책에 그림 주소만 끼워 넣는다 (그 사이 고친 본문은 그대로 둔다) */
+function insertPageImage(book: StoryBook, pageId: string, url: string): StoryBook {
+  const index = book.pages.findIndex((p) => p.id === pageId);
+  if (index === -1) return book;
+  const isFirst = index === 0 || book.pages[index].pageNumber === 1;
+  return {
+    ...book,
+    pages: book.pages.map((p) =>
+      p.id === pageId ? { ...p, imageUrl: url, illustrationStyle: book.artStyle } : p
+    ),
+    coverImageUrl: isFirst ? url : book.coverImageUrl || url,
+  };
+}
 
 interface InstantStudioViewProps {
   settings: AuthorSettings;
@@ -92,13 +106,40 @@ export function InstantStudioView({
   const [loadingPageId, setLoadingPageId] = useState<string | null>(null);
   const [studioError, setStudioError] = useState<string | null>(null);
 
+  // 삽화를 기다리는 사이 고친 내용을 잃지 않도록 항상 최신 초안을 들고 있는다
+  const draftRef = useRef<StoryBook | null>(draftBook);
+  useEffect(() => {
+    draftRef.current = draftBook;
+  }, [draftBook]);
+
+  /** 최신 초안에 그림을 끼워 넣고 화면에 반영한 뒤 저장한다 */
+  const applyImageToLatestDraft = async (
+    bookId: string,
+    pageId: string,
+    url: string
+  ): Promise<boolean> => {
+    const latest = draftRef.current;
+    if (!latest || latest.id !== bookId || !latest.pages.some((p) => p.id === pageId)) {
+      return false;
+    }
+    const next = insertPageImage(latest, pageId, url);
+    draftRef.current = next;
+    setDraftBook(next);
+    const saved = await onSaveBook(next);
+    // 저장 시각만 반영 (저장하는 동안 고친 내용은 덮어쓰지 않음)
+    setDraftBook((prev) =>
+      prev && prev.id === saved.id ? { ...prev, updatedAt: saved.updatedAt } : prev
+    );
+    return true;
+  };
+
   // 아카데미·홈·카드집·서재에서 넘어온 시드 적용
   useEffect(() => {
     if (!seedDraft) return;
     if (seedDraft.topic) setTopic(seedDraft.topic);
     if (seedDraft.ageGroup) {
       setAgeGroup(seedDraft.ageGroup);
-      setPageCount(AGE_GROUP_META[seedDraft.ageGroup].defaultPages);
+      setPageCount((AGE_GROUP_META[seedDraft.ageGroup] ?? AGE_GROUP_META.kindergarten).defaultPages);
     }
     if (seedDraft.artStyle) setArtStyle(seedDraft.artStyle);
     if (seedDraft.characterIds) setSelectedCharIds(seedDraft.characterIds);
@@ -191,22 +232,8 @@ export function InstantStudioView({
         settings,
       });
 
-      const updatedPages = draftBook.pages.map((p) =>
-        p.id === page.id
-          ? { ...p, imageUrl: url, illustrationStyle: draftBook.artStyle }
-          : p
-      );
-      const updatedBook: StoryBook = {
-        ...draftBook,
-        pages: updatedPages,
-        coverImageUrl:
-          page.pageNumber === 1 || !draftBook.coverImageUrl
-            ? url
-            : draftBook.coverImageUrl,
-      };
-      const saved = await onSaveBook(updatedBook);
-      setDraftBook(saved);
-      onNotify(`${page.pageNumber}쪽 삽화를 완성했어요!`);
+      const applied = await applyImageToLatestDraft(draftBook.id, page.id, url);
+      if (applied) onNotify(`${page.pageNumber}쪽 삽화를 완성했어요!`);
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : '삽화 생성에 실패했어요.';
@@ -220,32 +247,29 @@ export function InstantStudioView({
   const handleGenerateAllIllustrations = async () => {
     if (!draftBook) return;
     setStudioError(null);
-    const total = draftBook.pages.length;
+    const bookId = draftBook.id;
+    const pageIds = draftBook.pages.map((p) => p.id);
+    const total = pageIds.length;
     setBatchProgress({ done: 0, total });
 
-    let workingBook: StoryBook = { ...draftBook };
     try {
-      for (let i = 0; i < workingBook.pages.length; i++) {
-        const page = workingBook.pages[i];
+      for (let i = 0; i < pageIds.length; i++) {
+        // 매 장마다 최신 초안에서 장면 설명을 읽는다 (그 사이 고친 내용 반영)
+        const latest = draftRef.current;
+        if (!latest || latest.id !== bookId) break;
+        const page = latest.pages.find((p) => p.id === pageIds[i]);
+        if (!page) {
+          setBatchProgress({ done: i + 1, total });
+          continue;
+        }
         setLoadingPageId(page.id);
         const url = await generateIllustration({
           scenePrompt: page.imagePrompt || page.sceneDescription,
-          characterBible: workingBook.characterBiblePrompt,
-          style: workingBook.artStyle,
+          characterBible: latest.characterBiblePrompt,
+          style: latest.artStyle,
           settings,
         });
-        const nextPages = workingBook.pages.map((p, idx) =>
-          idx === i
-            ? { ...p, imageUrl: url, illustrationStyle: workingBook.artStyle }
-            : p
-        );
-        workingBook = {
-          ...workingBook,
-          pages: nextPages,
-          coverImageUrl: i === 0 ? url : workingBook.coverImageUrl || url,
-        };
-        const saved = await onSaveBook(workingBook);
-        setDraftBook(saved);
+        await applyImageToLatestDraft(bookId, page.id, url);
         setBatchProgress({ done: i + 1, total });
       }
       onNotify('모든 페이지의 삽화가 일관된 화풍으로 완성되었어요!');
@@ -276,19 +300,16 @@ export function InstantStudioView({
   ) => {
     const file = e.target.files?.[0];
     if (!file || !draftBook) return;
+    const bookId = draftBook.id;
     const reader = new FileReader();
     reader.onload = async () => {
       if (typeof reader.result === 'string') {
-        const nextPages = draftBook.pages.map((p) =>
-          p.id === pageId ? { ...p, imageUrl: reader.result as string } : p
-        );
-        const saved = await onSaveBook({
-          ...draftBook,
-          pages: nextPages,
-          coverImageUrl: draftBook.coverImageUrl || (reader.result as string),
-        });
-        setDraftBook(saved);
-        onNotify('직접 준비하신 그림을 페이지에 넣었어요!');
+        try {
+          const applied = await applyImageToLatestDraft(bookId, pageId, reader.result);
+          if (applied) onNotify('직접 준비하신 그림을 페이지에 넣었어요!');
+        } catch (err) {
+          setStudioError(err instanceof Error ? err.message : '그림을 넣지 못했어요.');
+        }
       }
     };
     reader.readAsDataURL(file);
@@ -334,7 +355,7 @@ export function InstantStudioView({
       <div className="atelier-card rounded-3xl p-6 flex flex-wrap items-center justify-between gap-4">
         <div>
           <span className="text-xs font-semibold text-[#D97757] uppercase tracking-wider">
-            즉각 동화·삽화 스튜디오
+            동화 스튜디오
           </span>
           <h2 className="text-2xl font-bold font-serif-book text-[#2F2822] mt-1">
             아이디어 한 줄에서 그림책 한 권까지
@@ -348,7 +369,7 @@ export function InstantStudioView({
           현재 엔진:{' '}
           <strong className="text-[#2F2822]">
             {settings.provider === 'demo'
-              ? '데모 스튜디오 (즉시 체험)'
+              ? '체험판 (AI 연결 전)'
               : settings.provider === 'gemini'
               ? `Gemini (${settings.geminiTextModel})`
               : `OpenAI (${settings.openaiTextModel})`}
@@ -699,7 +720,7 @@ export function InstantStudioView({
                 className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#DDD5EB] bg-[#F0EDF6] text-xs font-semibold text-[#675785] cursor-pointer"
               >
                 <Feather className="w-4 h-4" />
-                <span>코칭실로 보내기</span>
+                <span>집필실로 보내기</span>
               </button>
             </div>
           </div>

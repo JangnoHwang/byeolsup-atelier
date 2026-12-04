@@ -1,5 +1,20 @@
 @import "tailwindcss";
 
+/* 휴대폰 가독성: 가장 작은 글자(text-xs)를 12px → 13px로 */
+@theme {
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.5;
+}
+
+/* 노치·홈바 여백 — 유틸리티라서 py-3 같은 클래스와 함께 써도 적용됨 */
+@utility safe-top {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+}
+
+@utility safe-bottom {
+  padding-bottom: max(0.375rem, env(safe-area-inset-bottom));
+}
+
 @layer base {
   :root {
     --paper-bg: #FAF6EE;
@@ -31,12 +46,10 @@
     touch-action: manipulation;
   }
 
-  .safe-top {
-    padding-top: max(0.75rem, env(safe-area-inset-top));
-  }
-
-  .safe-bottom {
-    padding-bottom: max(0.375rem, env(safe-area-inset-bottom));
+  /* 가로로 돌렸을 때 노치 쪽 여백 */
+  body {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
   }
 
   h1, h2, h3, .font-serif-book {
@@ -115,10 +128,10 @@ html[data-theme='blossom'] .bg-\[\#FFFDF9\] { background-color: #FFFAFB !importa
 html[data-theme='blossom'] .bg-\[\#FFFDF9\]\/95 { background-color: rgba(255, 250, 251, 0.95) !important; }
 html[data-theme='blossom'] .border-\[\#E8DFD1\],
 html[data-theme='blossom'] .border-\[\#EFE7DA\] { border-color: #F0D4DC !important; }
-html[data-theme='blossom'] .bg-\[\#D97757\] { background-color: #D86882 !important; }
-html[data-theme='blossom'] .hover\:bg-\[\#C66546\]:hover { background-color: #C3546F !important; }
+html[data-theme='blossom'] .bg-\[\#D97757\] { background-color: #B84A66 !important; }
+html[data-theme='blossom'] .hover\:bg-\[\#C66546\]:hover { background-color: #A03E58 !important; }
 html[data-theme='blossom'] .bg-\[\#F9EAE4\] { background-color: #FCE8EE !important; }
-html[data-theme='blossom'] .text-\[\#D97757\] { color: #D86882 !important; }
+html[data-theme='blossom'] .text-\[\#D97757\] { color: #B84A66 !important; }
 
 html[data-theme='moonlight'] {
   color-scheme: dark;
@@ -204,6 +217,8 @@ html[data-theme='moonlight'] .text-\[\#8A6719\],
 html[data-theme='moonlight'] .text-\[\#9A6F18\],
 html[data-theme='moonlight'] .text-\[\#6B4E10\] { color: #ECCB78 !important; }
 html[data-theme='moonlight'] .text-\[\#675785\] { color: #C1B3DF !important; }
+html[data-theme='moonlight'] .text-\[\#B88318\] { color: #ECCB78 !important; }
+html[data-theme='moonlight'] .hover\:bg-\[\#DCE9DE\]:hover { background-color: #2D334A !important; }
 html[data-theme='moonlight'] .bg-\[\#2F2822\] { background-color: #D97757 !important; }
 
 html[data-theme='moonlight'] input,
@@ -213,30 +228,63 @@ html[data-theme='moonlight'] textarea {
   background-color: #1B1E2C;
 }
 
-/* 양면 펼침 책 중앙 접힘 그림자 */
-.book-gutter {
+/* 양면 펼침 책 중앙 접힘 그림자 — 유틸리티라서 lg:book-gutter 처럼 화면 크기별로 쓸 수 있음 */
+@utility book-gutter {
   position: relative;
+
+  &::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 36px;
+    transform: translateX(-50%);
+    background: linear-gradient(
+      to right,
+      rgba(47, 40, 34, 0) 0%,
+      rgba(47, 40, 34, 0.07) 44%,
+      rgba(47, 40, 34, 0.14) 50%,
+      rgba(47, 40, 34, 0.07) 56%,
+      rgba(47, 40, 34, 0) 100%
+    );
+    pointer-events: none;
+    z-index: 10;
+  }
 }
 
-.book-gutter::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  width: 36px;
-  transform: translateX(-50%);
-  background: linear-gradient(
-    to right,
-    rgba(47, 40, 34, 0) 0%,
-    rgba(47, 40, 34, 0.07) 44%,
-    rgba(47, 40, 34, 0.14) 50%,
-    rgba(47, 40, 34, 0.07) 56%,
-    rgba(47, 40, 34, 0) 100%
-  );
-  pointer-events: none;
-  z-index: 10;
+/* ============================================
+   휴대폰 가독성 보정 (40~50대 눈높이)
+   ============================================ */
+
+/* 10~11px 글자는 너무 작아서 한 단계 키움 */
+.text-\[10px\] { font-size: 12px; }
+.text-\[11px\] { font-size: 12.5px; }
+
+/* 아이폰: 16px보다 작은 입력칸을 누르면 화면이 확대된 채 남는 문제 방지 */
+@media (max-width: 639px) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  select,
+  textarea {
+    font-size: 16px;
+  }
 }
+
+/* 흐린 글씨·코랄 글씨 대비 보강 (기본 '종이' 테마) */
+html:not([data-theme]) .text-\[\#9A8B7C\],
+html[data-theme='paper'] .text-\[\#9A8B7C\] { color: #7A6B5D; }
+html:not([data-theme]) .text-\[\#8B7B6B\],
+html[data-theme='paper'] .text-\[\#8B7B6B\] { color: #74665A; }
+html:not([data-theme]) .text-\[\#D97757\],
+html[data-theme='paper'] .text-\[\#D97757\] { color: #B35638; }
+html:not([data-theme]) .bg-\[\#D97757\],
+html[data-theme='paper'] .bg-\[\#D97757\] { background-color: #B9583A; }
+html:not([data-theme]) .hover\:bg-\[\#C66546\]:hover,
+html[data-theme='paper'] .hover\:bg-\[\#C66546\]:hover { background-color: #9E4A2F; }
+
+/* '봄꽃' 테마 흐린 글씨 대비 보강 */
+html[data-theme='blossom'] .text-\[\#9A8B7C\],
+html[data-theme='blossom'] .text-\[\#8B7B6B\] { color: #7E6470; }
 
 /* 페이지 넘김 애니메이션 */
 @keyframes pageTurnIn {

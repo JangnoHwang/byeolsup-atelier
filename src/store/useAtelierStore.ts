@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CURRICULUM_LESSONS } from '../data/curriculum';
 import { SAMPLE_BOOKS, SAMPLE_CHARACTERS, SAMPLE_WORLDS } from '../data/sampleData';
 import {
@@ -9,7 +9,11 @@ import {
   exportAllDataAsJson,
   loadAtelierCollections,
   loadSettings,
+  mergeImportedSettings,
   parseImportedJson,
+  STORAGE_READ_FAILED_MESSAGE,
+  STORAGE_WRITE_FAILED_MESSAGE,
+  StorageError,
   saveBook as dbSaveBook,
   saveCharacter as dbSaveCharacter,
   saveLessonProgress as dbSaveLessonProgress,
@@ -27,19 +31,50 @@ import type {
   WorldCard,
 } from '../types';
 
-export function useAtelierStore() {
+interface AtelierStoreOptions {
+  /** 저장·읽기 실패를 사용자에게 알릴 함수 (App 의 토스트) */
+  onStorageError?: (message: string) => void;
+}
+
+export function useAtelierStore(options: AtelierStoreOptions = {}) {
   const [books, setBooks] = useState<StoryBook[]>([]);
   const [characters, setCharacters] = useState<CharacterCard[]>([]);
   const [worlds, setWorlds] = useState<WorldCard[]>([]);
   const [lessonProgress, setLessonProgress] = useState<Record<string, LessonProgress>>({});
   const [settings, setSettings] = useState<AuthorSettings>(() => loadSettings());
   const [isLoaded, setIsLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const onStorageErrorRef = useRef(options.onStorageError);
+  onStorageErrorRef.current = options.onStorageError;
+
+  /** 저장 실패를 알리고, 호출한 쪽의 '저장했어요' 안내가 뜨지 않도록 다시 던진다 */
+  const reportWriteError = useCallback((error: unknown): StorageError => {
+    console.warn('[store] 저장 실패:', error);
+    const storageError =
+      error instanceof StorageError ? error : new StorageError(STORAGE_WRITE_FAILED_MESSAGE, error);
+    onStorageErrorRef.current?.(storageError.message);
+    return storageError;
+  }, []);
 
   // 초기 로드 및 최초 실행 시 샘플 데이터 시딩
   useEffect(() => {
     let active = true;
     (async () => {
-      const loaded = await loadAtelierCollections();
+      let loaded: Omit<AtelierState, 'settings'>;
+      try {
+        loaded = await loadAtelierCollections();
+      } catch (error) {
+        // 읽기 '오류'는 빈 DB 가 아니다 → 샘플로 덮어쓰지 않는다
+        console.warn('[store] 작품 읽기 실패:', error);
+        if (!active) return;
+        const message =
+          error instanceof StorageError ? error.message : STORAGE_READ_FAILED_MESSAGE;
+        setLoadError(message);
+        setIsLoaded(true);
+        onStorageErrorRef.current?.(message);
+        return;
+      }
       if (!active) return;
 
       const needsSeed =
@@ -54,7 +89,11 @@ export function useAtelierStore() {
           worlds: SAMPLE_WORLDS,
           lessonProgress: {},
         };
-        await syncAtelierCollections(seeded);
+        try {
+          await syncAtelierCollections(seeded);
+        } catch (error) {
+          reportWriteError(error);
+        }
         if (!active) return;
         setBooks(SAMPLE_BOOKS);
         setCharacters(SAMPLE_CHARACTERS);
@@ -71,7 +110,7 @@ export function useAtelierStore() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [reportWriteError]);
 
   const updateSettings = useCallback((patch: Partial<AuthorSettings>) => {
     setSettings((prev) => {
@@ -93,14 +132,22 @@ export function useAtelierStore() {
       }
       return [updated, ...prev];
     });
-    await dbSaveBook(updated);
+    try {
+      await dbSaveBook(updated);
+    } catch (error) {
+      throw reportWriteError(error);
+    }
     return updated;
-  }, []);
+  }, [reportWriteError]);
 
   const removeBook = useCallback(async (id: string) => {
     setBooks((prev) => prev.filter((b) => b.id !== id));
-    await dbDeleteBook(id);
-  }, []);
+    try {
+      await dbDeleteBook(id);
+    } catch (error) {
+      throw reportWriteError(error);
+    }
+  }, [reportWriteError]);
 
   const duplicateBook = useCallback(
     async (book: StoryBook) => {
@@ -131,13 +178,21 @@ export function useAtelierStore() {
       }
       return [character, ...prev];
     });
-    await dbSaveCharacter(character);
-  }, []);
+    try {
+      await dbSaveCharacter(character);
+    } catch (error) {
+      throw reportWriteError(error);
+    }
+  }, [reportWriteError]);
 
   const removeCharacter = useCallback(async (id: string) => {
     setCharacters((prev) => prev.filter((c) => c.id !== id));
-    await dbDeleteCharacter(id);
-  }, []);
+    try {
+      await dbDeleteCharacter(id);
+    } catch (error) {
+      throw reportWriteError(error);
+    }
+  }, [reportWriteError]);
 
   const upsertWorld = useCallback(async (world: WorldCard) => {
     setWorlds((prev) => {
@@ -147,13 +202,21 @@ export function useAtelierStore() {
       }
       return [world, ...prev];
     });
-    await dbSaveWorld(world);
-  }, []);
+    try {
+      await dbSaveWorld(world);
+    } catch (error) {
+      throw reportWriteError(error);
+    }
+  }, [reportWriteError]);
 
   const removeWorld = useCallback(async (id: string) => {
     setWorlds((prev) => prev.filter((w) => w.id !== id));
-    await dbDeleteWorld(id);
-  }, []);
+    try {
+      await dbDeleteWorld(id);
+    } catch (error) {
+      throw reportWriteError(error);
+    }
+  }, [reportWriteError]);
 
   const saveLessonWork = useCallback(
     async (
@@ -173,14 +236,16 @@ export function useAtelierStore() {
           lessonId,
           updatedAt: new Date().toISOString(),
         };
-        void dbSaveLessonProgress(nextItem);
+        dbSaveLessonProgress(nextItem).catch((error: unknown) => {
+          reportWriteError(error);
+        });
         return {
           ...prev,
           [lessonId]: nextItem,
         };
       });
     },
-    []
+    [reportWriteError]
   );
 
   const exportBackup = useCallback(() => {
@@ -195,19 +260,28 @@ export function useAtelierStore() {
 
   const importBackup = useCallback(async (jsonText: string) => {
     const parsed = parseImportedJson(jsonText);
-    await syncAtelierCollections({
-      books: parsed.books,
-      characters: parsed.characters,
-      worlds: parsed.worlds,
-      lessonProgress: parsed.lessonProgress,
+    try {
+      await syncAtelierCollections({
+        books: parsed.books,
+        characters: parsed.characters,
+        worlds: parsed.worlds,
+        lessonProgress: parsed.lessonProgress,
+      });
+    } catch (error) {
+      throw reportWriteError(error);
+    }
+    // 이 기기의 API 키·가족 PIN·연결 방식은 백업 값으로 바꾸지 않는다
+    setSettings((prev) => {
+      const merged = mergeImportedSettings(prev, parsed.settings);
+      saveSettings(merged);
+      return merged;
     });
-    saveSettings(parsed.settings);
     setBooks(parsed.books);
     setCharacters(parsed.characters);
     setWorlds(parsed.worlds);
     setLessonProgress(parsed.lessonProgress);
-    setSettings(parsed.settings);
-  }, []);
+    setLoadError(null);
+  }, [reportWriteError]);
 
   const resetSampleData = useCallback(async () => {
     const seeded: Omit<AtelierState, 'settings'> = {
@@ -216,12 +290,17 @@ export function useAtelierStore() {
       worlds: SAMPLE_WORLDS,
       lessonProgress: {},
     };
-    await syncAtelierCollections(seeded);
+    try {
+      await syncAtelierCollections(seeded);
+    } catch (error) {
+      throw reportWriteError(error);
+    }
     setBooks(SAMPLE_BOOKS);
     setCharacters(SAMPLE_CHARACTERS);
     setWorlds(SAMPLE_WORLDS);
     setLessonProgress({});
-  }, []);
+    setLoadError(null);
+  }, [reportWriteError]);
 
   const completedLessonCount = useMemo(
     () => Object.values(lessonProgress).filter((p) => p.completed).length,
@@ -291,6 +370,7 @@ export function useAtelierStore() {
 
   return {
     isLoaded,
+    loadError,
     books,
     characters,
     worlds,

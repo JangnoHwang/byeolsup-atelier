@@ -11,7 +11,7 @@ interface PrintBookViewProps {
 export function PrintBookView({ book, layoutMode }: PrintBookViewProps) {
   if (!book) return null;
 
-  const ageLabel = AGE_GROUP_META[book.ageGroup].label;
+  const ageLabel = (AGE_GROUP_META[book.ageGroup] ?? AGE_GROUP_META.kindergarten).label;
   const styleLabel =
     ART_STYLE_PRESETS.find((s) => s.id === book.artStyle)?.nameKo ?? book.artStyle;
 
