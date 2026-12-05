@@ -4,7 +4,15 @@
 아내의 꿈인 **동화 작가**(등단·출판)를 돕는 작업실 앱이다. 목표는 동화구연가가 아니다(2026-12-05 정정).
 그래서 새 기능을 고를 때는 쓰기가 먼저다. 읽어 주기(TTS)는 퇴고할 때 귀로 확인하는 보조 기능으로만 본다.
 
-## 2026-12-05 — AI 장면 나누기·앱 설명서 (커밋 5afef0b, 아직 push 안 함) / Vercel 저장 공간 연결 진행 중
+## 2026-12-05 — 서버 저장 켜짐 (저장 공간 연결 + push 완료)
+
+- Vercel 프로젝트 `sonic-ochre-64mnc3j`에 저장 공간 `byeolsup-storage`(Upstash for Redis, Free: 월 50만 번·250MB) 연결. 지역은 **iad1(워싱턴)** — Vercel 함수 기본 지역이 iad1이라 같은 곳에 둠(도쿄로 두면 요청마다 태평양을 오감). 환경은 Production만.
+- 환경 변수 확인: KV_REST_API_URL·KV_REST_API_TOKEN·KV_REST_API_READ_ONLY_TOKEN·KV_URL·REDIS_URL (Production).
+- 5afef0b·245a037 push → 자동 배포 확인(배포된 앱에 장면 나누기·설명서 들어감). `/api/sync`가 503(NO_STORAGE) → 401(PIN 필요)로 바뀜 = 저장 공간 동작.
+- 주의: 확인하면서 PIN 없이 여러 번 불러서 이 집 인터넷 주소가 15분 잠김(10:05쯤부터, 10:25쯤 풀림). 서버 동작 확인은 PIN 없이 **한 번만** 부를 것.
+- **남은 일**: 앱 설정 「PC·휴대폰 같이 보기」 켜기(원고 많은 기기 먼저, FAMILY_PIN 12자 이상 권장) / AI 연결 상태에서 합평·첨삭·연습장·장면 나누기 품질 확인.
+
+## 2026-12-05 — AI 장면 나누기·앱 설명서 (커밋 5afef0b, push 완료)
 
 - AI 장면 나누기: 한 쪽 글이 250자 넘으면 원고지 아래 「AI로 장면 나누기」. AI는 번호 붙인 문장에서 끊을 곳만 고름(글 그대로), 쪽마다 그림 장면 한 줄. `services/journeyAi.ts` suggestSceneSplit, `pageSplitter.ts` sentenceUnits/chunksFromStarts.
 - 앱 설명서: `data/userGuide.ts`(10주제), `components/help/HelpModal.tsx`(도움말 + 처음 안내 4장, localStorage `byeolsup-guide-seen`). PC 왼쪽 메뉴 「도움말 · 앱 설명서」, 휴대폰 위쪽 「?」.
