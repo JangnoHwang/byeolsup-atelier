@@ -610,7 +610,8 @@ export async function suggestSceneSplit(params: {
 
   const system = `당신은 한국 그림책 편집자이자 아트디렉터입니다. 작가가 한 쪽에 길게 쓴 글을 그림책 장면(펼침면)으로 나눌 곳을 정합니다.
 절대 글을 고치거나 다시 쓰지 마세요. 문장 번호만 고릅니다. JSON만 반환하세요.`;
-  const prompt = `[읽을 아이] ${ageGuidelineFor(ageGroup)}
+  const age = ageGuidelineFor(ageGroup);
+  const prompt = `[읽을 아이] ${age.label} (${age.guide})
 [목표] 이 글을 약 ${target}개 장면으로 (그림책 전체는 보통 ${RECOMMENDED_SCENES.min}~${RECOMMENDED_SCENES.max}장면, 이미 다른 쪽이 ${otherPages}개 있어요)
 [나누는 기준]
 - 장소·시간이 바뀌거나, 새 인물이 나오거나, 그림이 크게 달라지는 곳에서 끊어요.
