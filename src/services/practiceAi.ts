@@ -68,7 +68,7 @@ ${text}
   "praise": "정말 잘한 점 하나 (원문을 짚어서)",
   "nextFocus": "다음 판에서 하나만 고친다면 무엇을 (질문이나 방향, 고친 문장 없이)"
 }
-marks는 볼 기준마다 하나씩, underlines는 정확히 2개.`;
+marks는 볼 기준마다 하나씩, underlines는 2~4개(볼 기준에 걸리는 곳을 빠짐없이, 중요한 것부터).`;
 
   const raw = (await askAiForJson({ system, prompt, settings })) as Record<string, unknown> | null;
   if (!raw || typeof raw !== 'object') throw new Error('평을 읽지 못했어요. 다시 해 주세요.');
@@ -83,7 +83,7 @@ marks는 볼 기준마다 하나씩, underlines는 정확히 2개.`;
   const underlines: PracticeUnderline[] = (Array.isArray(raw.underlines) ? raw.underlines : [])
     .map((u: Record<string, unknown>) => ({ quote: str(u?.quote), question: str(u?.question) }))
     .filter((u) => u.question && (!u.quote || text.includes(u.quote)))
-    .slice(0, 3);
+    .slice(0, 4);
 
   return {
     createdAt: new Date().toISOString(),

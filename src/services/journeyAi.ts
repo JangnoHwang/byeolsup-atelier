@@ -116,7 +116,7 @@ ${manuscriptText(book, round === 'dummy')}
   example: 고쳐 쓴 예시 한두 문장(작가의 문체를 살려서, "예:"로 시작하지 말 것).
 - 세 전문가가 같은 말을 반복하지 않게, 각자 맡은 눈으로만 보세요.
 - agreed: 세 사람이 공통으로 짚은 것 2문장.
-- todo: 작가가 다음에 할 일 5~8개. "~하기" 꼴, 중요한 것부터, 어느 쪽인지 밝히기.
+- todo: 작가가 다음에 할 일 5~8개. "~하기" 꼴, 중요한 것부터, 어느 쪽인지 밝히기. 누가 짚었는지는 적지 마세요.
 
 [반환 JSON]
 {
@@ -155,7 +155,10 @@ ${manuscriptText(book, round === 'dummy')}
       points,
     };
   });
-  const todo = strList(parsed.todo, 10).map((text, i) => ({ id: `todo-${Date.now().toString(36)}-${i}`, text, done: false }));
+  // AI가 끝에 영어 역할 이름을 붙이면 한국어로 바꾼다: "(editor)" → "(아동문학 편집자)"
+  const roleName = (t: string) =>
+    t.replace(/\s*\((editor|artDirector|planner)\)/g, (_m, r: ExpertRole) => ` (${EXPERT_INFO[r].name})`);
+  const todo = strList(parsed.todo, 10).map((text, i) => ({ id: `todo-${Date.now().toString(36)}-${i}`, text: roleName(text), done: false }));
   return {
     id: makeId('review'),
     createdAt: new Date().toISOString(),
@@ -355,6 +358,8 @@ export async function lineEditManuscript(params: {
 [첨삭 기준]
 - 맞춤법·띄어쓰기(국립국어원 표준), 문장 길이(소리 내어 읽기 좋은지), 같은 낱말·어미의 반복, 아이 눈높이에 맞지 않는 낱말, 더 생생하거나 정확한 표현, 시점·시제가 흔들리는 곳.
 - 작가의 문체와 이야기 내용은 바꾸지 마세요. 고칠 필요가 있는 곳만, 그러나 빠짐없이 찾아 주세요(이 부분에서 5~20곳).
+- 작가가 일부러 쓴 리듬·반복·흉내말(예: "한 칸, 또 한 칸.")은 분명한 문제가 있을 때만 고치세요.
+- 한 항목에서는 한 가지만 고치세요. 맞춤법·띄어쓰기 항목은 그것만 바로잡고 표현을 덧붙이지 마세요. 표현까지 바꾸고 싶으면 따로 "표현" 항목으로 적으세요.
 - original 은 원고에 있는 그대로 복사한 연속된 구절(한 문장 이하). 글자 하나도 바꾸지 마세요. 찾을 수 없는 구절은 쓰지 마세요.
 - revised 는 그 구절을 고친 것. 문장을 나눌 때는 두 문장 모두 적으세요.
 - reason 은 왜 고쳤는지 1~2문장, 쉬운 말.
