@@ -4,6 +4,17 @@
 아내의 꿈인 **동화 작가**(등단·출판)를 돕는 작업실 앱이다. 목표는 동화구연가가 아니다(2026-12-05 정정).
 그래서 새 기능을 고를 때는 쓰기가 먼저다. 읽어 주기(TTS)는 퇴고할 때 귀로 확인하는 보조 기능으로만 본다.
 
+## 2026-12-05 — AI 장면 나누기·앱 설명서 (커밋 5afef0b, 아직 push 안 함) / Vercel 저장 공간 연결 진행 중
+
+- AI 장면 나누기: 한 쪽 글이 250자 넘으면 원고지 아래 「AI로 장면 나누기」. AI는 번호 붙인 문장에서 끊을 곳만 고름(글 그대로), 쪽마다 그림 장면 한 줄. `services/journeyAi.ts` suggestSceneSplit, `pageSplitter.ts` sentenceUnits/chunksFromStarts.
+- 앱 설명서: `data/userGuide.ts`(10주제), `components/help/HelpModal.tsx`(도움말 + 처음 안내 4장, localStorage `byeolsup-guide-seen`). PC 왼쪽 메뉴 「도움말 · 앱 설명서」, 휴대폰 위쪽 「?」.
+- **Vercel 프로젝트 이름은 `sonic-ochre-64mnc3j`** (팀 `byeolsup`, 도메인 byeolsup-atelier.vercel.app). 사용자는 내장 브라우저에서 Vercel에 로그인해 둠.
+- **다음 할 일**
+  1. Vercel → sonic-ochre-64mnc3j → Storage → Upstash for Redis(Free, 도쿄/서울) 만들기 → Connect Project(Production만). 가입·약관 동의·Create는 누르기 전에 사용자에게 꼭 묻기. 확인: Settings → Environment Variables에 KV_REST_API_URL·KV_REST_API_TOKEN.
+  2. 5afef0b push(사용자에게 묻고) → 배포되면 저장 공간도 쓰임. 이미 push했으면 Redeploy.
+  3. 앱 설정 「PC·휴대폰 같이 보기」 켜기 안내(원고 많은 기기 먼저). FAMILY_PIN 12자 이상 권장.
+  4. AI 연결 상태에서 합평·첨삭·연습장·장면 나누기 실제 평 품질 확인.
+
 ## 2026-12-05 — 글쓰기 연습장 (커밋 7c861d1, 아직 push 안 함)
 
 - 아내 요청 "연습해 가면서 완성도를 높이고 싶어" → 작법 강사·기획 의견을 묶어 만듦.
@@ -18,7 +29,7 @@
 - 결과는 `book.journey`에 저장(DB 버전 그대로, 서버 저장으로 기기끼리 같이 보임). 단계 저장 때 글이 바뀌었으면 판본도 남김.
 - 파일: `services/journey.ts`(단계·저장), `services/journeyAi.ts`(합평·첨삭·구도·판매 점검), `services/pageSplitter.ts`, `components/workshop/journey/*`, `SplitPagesModal.tsx`.
 - 집필실 단순화(웹디자이너 기준): 위쪽 줄 = 작품·저장·그림책 보기·더보기(⋯). 휴대폰 3칸 전환 줄 없앰. 도움받기(이 쪽 코칭·좋은 표현·다듬기 10가지)는 PC 오른쪽 서랍/휴대폰 아래 판. '전체 진단' 탭은 세 전문가 합평으로 대신해서 화면에서 뺌.
-- 남은 일: 앱 설명서(도움말), push는 사용자에게 묻고.
+- 남은 일: (설명서는 5afef0b에서 만듦)
 
 ## 2026-12-05 — 전문가 6인 검토와 1차 수정 (커밋 574bf51, GitHub push → Vercel 자동 배포 확인)
 
