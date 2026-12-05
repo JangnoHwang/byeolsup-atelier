@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AcademyView } from './components/academy/AcademyView';
+import { PracticeBook, type PracticeIntent } from './components/academy/PracticeBook';
+import { exerciseForLesson } from './data/practiceExercises';
 import { AtelierHome } from './components/home/AtelierHome';
 import { groupOfTab, MobileNav, SectionSwitch } from './components/layout/MobileNav';
 import { BookTransferModal } from './components/library/BookTransferModal';
@@ -84,6 +86,16 @@ export default function App() {
   const [studioSeed, setStudioSeed] = useState<StudioSeedDraft | null>(null);
   const [readerBookId, setReaderBookId] = useState<string | null>(null);
   const [printBook, setPrintBook] = useState<StoryBook | null>(null);
+  // 수업 탭: 강의 / 글쓰기 연습장
+  const [academyMode, setAcademyMode] = useState<'lessons' | 'practice'>('lessons');
+  const [practiceIntent, setPracticeIntent] = useState<PracticeIntent | null>(null);
+  const [academyLessonId, setAcademyLessonId] = useState<string | undefined>(undefined);
+
+  const openPractice = (intent: Omit<PracticeIntent, 'key'>) => {
+    setPracticeIntent({ ...intent, key: Date.now() });
+    setAcademyMode('practice');
+    setActiveTab('academy');
+  };
   const [printLayout, setPrintLayout] = useState<PrintLayoutMode>('spread');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [mobileModalOpen, setMobileModalOpen] = useState(false);
@@ -234,11 +246,65 @@ export default function App() {
                 onAddDaily={store.addDailyEntry}
                 onRemoveDaily={store.removeDailyEntry}
                 onNotify={notify}
+                onPolishDaily={(text) => openPractice({ exerciseId: 'free', text })}
               />
             )}
 
             {activeTab === 'academy' && (
+              <div
+                className="mb-5 grid grid-cols-2 gap-1.5 rounded-2xl bg-[#FFFDF9] border border-[#E8DFD1] p-1.5 max-w-md"
+                role="tablist"
+                aria-label="수업 화면 고르기"
+              >
+                {(
+                  [
+                    ['lessons', '강의 (19강)'],
+                    ['practice', '글쓰기 연습장'],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="tab"
+                    aria-selected={academyMode === id}
+                    onClick={() => setAcademyMode(id)}
+                    className={`min-h-11 rounded-xl text-sm font-bold cursor-pointer ${
+                      academyMode === id ? 'bg-[#2F2822] text-white' : 'text-[#6B5E52]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {activeTab === 'academy' && academyMode === 'practice' && (
+              <PracticeBook
+                pieces={store.extras.practice}
+                settings={store.settings}
+                intent={practiceIntent}
+                onIntentHandled={() => setPracticeIntent(null)}
+                onUpsert={store.upsertPractice}
+                onSaveBook={store.upsertBook}
+                onOpenInWorkshop={handleEditInWorkshop}
+                onOpenLesson={(lessonId) => {
+                  setAcademyLessonId(lessonId);
+                  setAcademyMode('lessons');
+                }}
+                onNotify={notify}
+              />
+            )}
+
+            {activeTab === 'academy' && academyMode === 'lessons' && (
               <AcademyView
+                key={academyLessonId ?? 'first'}
+                initialLessonId={academyLessonId}
+                onPracticeLesson={(lessonId, text) =>
+                  openPractice({
+                    exerciseId: exerciseForLesson(lessonId)?.id ?? 'free',
+                    text: exerciseForLesson(lessonId) ? '' : text,
+                  })
+                }
                 lessonProgress={store.lessonProgress}
                 settings={store.settings}
                 onSaveLessonWork={store.saveLessonWork}

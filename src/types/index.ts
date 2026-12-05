@@ -342,11 +342,66 @@ export interface SubmissionRecord {
   updatedAt: string;
 }
 
+/** 글쓰기 연습장 — 평가 기준 8가지 (그림책 글용) */
+export type PracticeCriterion =
+  | 'opening'
+  | 'childEye'
+  | 'agency'
+  | 'showing'
+  | 'leaveToArt'
+  | 'rhythm'
+  | 'pageTurn'
+  | 'ending';
+
+/** 점수 대신 세 단계: 아직 / 거의 / 좋아요 */
+export type PracticeLevel = 'notyet' | 'almost' | 'good';
+
+export interface PracticeMark {
+  criterion: PracticeCriterion;
+  level: PracticeLevel;
+  note: string;
+}
+
+/** AI는 다시 써 주지 않고, 밑줄과 질문만 한다 */
+export interface PracticeUnderline {
+  quote: string;
+  question: string;
+}
+
+export interface PracticeFeedback {
+  createdAt: string;
+  marks: PracticeMark[];
+  underlines: PracticeUnderline[];
+  praise: string;
+  nextFocus: string;
+  generatedBy: AIProviderMode;
+}
+
+/** 초고·2고·3고 중 하나 */
+export interface PracticeDraft {
+  text: string;
+  savedAt: string;
+  selfMarks: Partial<Record<PracticeCriterion, PracticeLevel>>;
+  feedback?: PracticeFeedback;
+}
+
+export interface PracticePiece {
+  id: string;
+  exerciseId: string;
+  title: string;
+  drafts: PracticeDraft[];
+  createdAt: string;
+  updatedAt: string;
+  finished?: boolean;
+  sentToBookId?: string;
+}
+
 export interface WritingExtras {
   lessonNotes: Record<string, LessonNote>;
   graduation: GraduationNote;
   daily: DailyEntry[];
   submissions: SubmissionRecord[];
+  practice: PracticePiece[];
 }
 
 export interface ManuscriptDiagnosisItem {

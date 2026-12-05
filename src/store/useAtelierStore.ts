@@ -32,6 +32,7 @@ import {
   saveLessonNotes,
   saveSubmissions,
   WEEKLY_GOAL_DAYS,
+  savePractice,
 } from '../services/extraStorage';
 import { emitRemoteBook, forgetSyncHistory, type RemoteOp, type SyncSnapshot } from '../services/cloudSync';
 import type {
@@ -47,6 +48,7 @@ import type {
   SubmissionRecord,
   WorldCard,
   WritingExtras,
+  PracticePiece,
 } from '../types';
 
 interface AtelierStoreOptions {
@@ -354,6 +356,22 @@ export function useAtelierStore(options: AtelierStoreOptions = {}) {
     [persistExtra]
   );
 
+  /** 연습 글 한 편 저장 (없으면 맨 앞에 더함) */
+  const upsertPractice = useCallback(
+    (piece: PracticePiece) => {
+      setExtras((prev) => {
+        const next = { ...piece, updatedAt: new Date().toISOString() };
+        const exists = prev.practice.some((p) => p.id === piece.id);
+        const practice = exists
+          ? prev.practice.map((p) => (p.id === piece.id ? next : p))
+          : [next, ...prev.practice];
+        persistExtra(() => savePractice(practice));
+        return { ...prev, practice };
+      });
+    },
+    [persistExtra]
+  );
+
   const exportBackup = useCallback(() => {
     return exportAllDataAsJson({
       books,
@@ -500,6 +518,7 @@ export function useAtelierStore(options: AtelierStoreOptions = {}) {
             else if (name === 'graduation') saveGraduation(op.value as GraduationNote);
             else if (name === 'daily') saveDaily(op.value as DailyEntry[]);
             else if (name === 'submissions') saveSubmissions(op.value as SubmissionRecord[]);
+            else if (name === 'practice') savePractice(op.value as PracticePiece[]);
             else continue;
             setExtras((prev) => ({ ...prev, [name]: op.value }));
           } else {
@@ -620,6 +639,7 @@ export function useAtelierStore(options: AtelierStoreOptions = {}) {
     removeDailyEntry,
     upsertSubmission,
     removeSubmission,
+    upsertPractice,
     updateSettings,
     upsertBook,
     removeBook,

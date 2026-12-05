@@ -24,6 +24,8 @@ interface DailyTenMinutesProps {
   onAdd: (entry: DailyEntry) => void;
   onRemove: (id: string) => void;
   onNotify: (message: string) => void;
+  /** 이 글을 글쓰기 연습장에서 다듬기 */
+  onPolish?: (text: string) => void;
 }
 
 function dayIndex(seed: number, length: number): number {
@@ -34,7 +36,7 @@ function formatClock(sec: number): string {
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 }
 
-export function DailyTenMinutes({ daily, onAdd, onRemove, onNotify }: DailyTenMinutesProps) {
+export function DailyTenMinutes({ daily, onAdd, onRemove, onNotify, onPolish }: DailyTenMinutesProps) {
   const today = todayKey();
   const daySeed = Number(today.replace(/-/g, ''));
   const [kind, setKind] = useState<'prompt' | 'copy'>('prompt');
@@ -253,6 +255,15 @@ export function DailyTenMinutes({ daily, onAdd, onRemove, onNotify }: DailyTenMi
               <p className="font-serif-book text-sm text-[#2F2822] leading-relaxed whitespace-pre-line line-clamp-4">
                 {d.text}
               </p>
+              {onPolish && (
+                <button
+                  type="button"
+                  onClick={() => onPolish(d.text)}
+                  className="min-h-11 px-2 text-sm font-semibold text-[#B35638] hover:underline cursor-pointer"
+                >
+                  이 글 연습장에서 다듬기 →
+                </button>
+              )}
             </li>
           ))}
         </ul>

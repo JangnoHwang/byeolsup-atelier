@@ -124,7 +124,7 @@ export function forgetSyncHistory(): void {
 // ---------- 항목 ----------
 
 export type SyncKind = 'book' | 'char' | 'world' | 'lesson' | 'extra';
-const EXTRA_NAMES = ['lessonNotes', 'graduation', 'daily', 'submissions'] as const;
+const EXTRA_NAMES = ['lessonNotes', 'graduation', 'daily', 'submissions', 'practice'] as const;
 type ExtraName = (typeof EXTRA_NAMES)[number];
 
 export interface SyncSnapshot {
@@ -483,6 +483,11 @@ function mergeExtra(name: ExtraName, local: unknown, remote: unknown): unknown {
       return unionById(l.daily, r.daily, () => false).sort((a, b) => timeOf(b.createdAt) - timeOf(a.createdAt));
     case 'submissions':
       return unionById(l.submissions, r.submissions, (a, b) => timeOf(b.updatedAt) > timeOf(a.updatedAt));
+    case 'practice':
+      // 같은 연습 글이면 더 최근에 고친 쪽을 남긴다
+      return unionById(l.practice, r.practice, (a, b) => timeOf(b.updatedAt) > timeOf(a.updatedAt)).sort(
+        (a, b) => timeOf(b.updatedAt) - timeOf(a.updatedAt)
+      );
     case 'lessonNotes':
       return { ...r.lessonNotes, ...l.lessonNotes };
     case 'graduation': {

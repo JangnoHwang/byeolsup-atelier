@@ -39,6 +39,10 @@ interface AcademyViewProps {
   onUpdateGraduation: (updater: (prev: GraduationNote) => GraduationNote) => void;
   onSaveBook: (book: StoryBook) => Promise<StoryBook>;
   onOpenInWorkshop: (bookId: string) => void;
+  /** 처음 열어 둘 강 */
+  initialLessonId?: string;
+  /** 이 강의 기술을 연습장에서 더 연습하기 */
+  onPracticeLesson?: (lessonId: string, text: string) => void;
 }
 
 type TrackFilter = 'all' | 'picture-book' | 'chapter-story';
@@ -62,10 +66,14 @@ export function AcademyView({
   onUpdateGraduation,
   onSaveBook,
   onOpenInWorkshop,
+  initialLessonId,
+  onPracticeLesson,
 }: AcademyViewProps) {
   const [trackFilter, setTrackFilter] = useState<TrackFilter>('all');
   const [selectedLessonId, setSelectedLessonId] = useState<string>(
-    CURRICULUM_LESSONS[0].id
+    initialLessonId && CURRICULUM_LESSONS.some((l) => l.id === initialLessonId)
+      ? initialLessonId
+      : CURRICULUM_LESSONS[0].id
   );
   const [coachingLoading, setCoachingLoading] = useState(false);
   const [showSampleAnswer, setShowSampleAnswer] = useState(false);
@@ -527,6 +535,21 @@ export function AcademyView({
               }
               onNotify={onNotify}
             />
+
+            {onPracticeLesson && (
+              <div className="rounded-xl bg-[#FAF6EE] p-4 flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm text-[#2F2822]">
+                  이 기술은 고쳐 쓸수록 늘어요. 연습장에서 짧게 쓰고, 질문 받고, 고쳐 써 보세요.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onPracticeLesson(currentLesson.id, practiceText)}
+                  className="inline-flex items-center justify-center min-h-11 px-4 rounded-xl border border-[#E8DFD1] bg-[#FFFDF9] hover:bg-[#FAF6EE] text-[#2F2822] text-sm font-semibold cursor-pointer"
+                >
+                  연습장에서 더 연습하기
+                </button>
+              </div>
+            )}
 
             {currentProgress?.lastFeedback && (
               <div className="rounded-2xl bg-[#EAF1EB]/75 border border-[#C9DEC9] p-5 space-y-2">

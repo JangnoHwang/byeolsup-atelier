@@ -9,6 +9,11 @@ import type {
   DailyEntry,
   GraduationNote,
   LessonNote,
+  PracticeCriterion,
+  PracticeDraft,
+  PracticeFeedback,
+  PracticeLevel,
+  PracticePiece,
   SubmissionMode,
   SubmissionRecord,
   SubmissionStatus,
@@ -20,7 +25,12 @@ const KEYS = {
   graduation: 'byeolsup-atelier-graduation',
   daily: 'byeolsup-atelier-daily',
   submissions: 'byeolsup-atelier-submissions',
+  practice: 'byeolsup-atelier-practice',
 } as const;
+
+/** 연습 글 한 편에 남기는 판 수 (초고·2고·3고) */
+export const MAX_PRACTICE_DRAFTS = 3;
+const MAX_PRACTICE_PIECES = 200;
 
 export const MAX_REVISIONS = 3;
 
@@ -34,6 +44,7 @@ export const EMPTY_EXTRAS: WritingExtras = {
   graduation: EMPTY_GRADUATION,
   daily: [],
   submissions: [],
+  practice: [],
 };
 
 function str(value: unknown, fallback = ''): string {
@@ -135,6 +146,90 @@ function normalizeSubmissions(raw: unknown): SubmissionRecord[] {
   });
 }
 
+const CRITERIA = new Set<PracticeCriterion>([
+  'opening',
+  'childEye',
+  'agency',
+  'showing',
+  'leaveToArt',
+  'rhythm',
+  'pageTurn',
+  'ending',
+]);
+const LEVELS = new Set<PracticeLevel>(['notyet', 'almost', 'good']);
+
+function normalizePracticeFeedback(raw: unknown): PracticeFeedback | undefined {
+  if (!isObject(raw)) return undefined;
+  const marks = Array.isArray(raw.marks)
+    ? raw.marks
+        .filter(isObject)
+        .filter((m) => CRITERIA.has(m.criterion as PracticeCriterion) && LEVELS.has(m.level as PracticeLevel))
+        .map((m) => ({
+          criterion: m.criterion as PracticeCriterion,
+          level: m.level as PracticeLevel,
+          note: str(m.note),
+        }))
+    : [];
+  const underlines = Array.isArray(raw.underlines)
+    ? raw.underlines
+        .filter(isObject)
+        .map((u) => ({ quote: str(u.quote), question: str(u.question) }))
+        .filter((u) => u.question.trim())
+    : [];
+  return {
+    createdAt: str(raw.createdAt) || new Date().toISOString(),
+    marks,
+    underlines,
+    praise: str(raw.praise),
+    nextFocus: str(raw.nextFocus),
+    generatedBy: raw.generatedBy === 'gemini' || raw.generatedBy === 'openai' ? raw.generatedBy : 'demo',
+  };
+}
+
+function normalizePracticeDraft(raw: unknown): PracticeDraft | null {
+  if (!isObject(raw)) return null;
+  const selfMarks: PracticeDraft['selfMarks'] = {};
+  if (isObject(raw.selfMarks)) {
+    for (const [k, v] of Object.entries(raw.selfMarks)) {
+      if (CRITERIA.has(k as PracticeCriterion) && LEVELS.has(v as PracticeLevel)) {
+        selfMarks[k as PracticeCriterion] = v as PracticeLevel;
+      }
+    }
+  }
+  return {
+    text: str(raw.text),
+    savedAt: str(raw.savedAt) || new Date().toISOString(),
+    selfMarks,
+    feedback: normalizePracticeFeedback(raw.feedback),
+  };
+}
+
+function normalizePractice(raw: unknown): PracticePiece[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(isObject)
+    .map((p) => {
+      const now = new Date().toISOString();
+      const drafts = Array.isArray(p.drafts)
+        ? p.drafts
+            .map(normalizePracticeDraft)
+            .filter((d): d is PracticeDraft => d !== null)
+            .slice(0, MAX_PRACTICE_DRAFTS)
+        : [];
+      return {
+        id: str(p.id) || `practice-${Math.random().toString(36).slice(2, 8)}`,
+        exerciseId: str(p.exerciseId) || 'free',
+        title: str(p.title) || '연습 글',
+        drafts: drafts.length ? drafts : [{ text: '', savedAt: now, selfMarks: {} }],
+        createdAt: str(p.createdAt) || now,
+        updatedAt: str(p.updatedAt) || now,
+        finished: p.finished === true ? true : undefined,
+        sentToBookId: optStr(p.sentToBookId),
+      };
+    })
+    .slice(0, MAX_PRACTICE_PIECES);
+}
+
 /** 백업 파일·localStorage 어디서 왔든 같은 모양으로 맞춘다 */
 export function normalizeExtras(raw: unknown): WritingExtras {
   if (!isObject(raw)) return { ...EMPTY_EXTRAS, graduation: { ...EMPTY_GRADUATION, entries: {} } };
@@ -143,6 +238,7 @@ export function normalizeExtras(raw: unknown): WritingExtras {
     graduation: normalizeGraduation(raw.graduation),
     daily: normalizeDaily(raw.daily),
     submissions: normalizeSubmissions(raw.submissions),
+    practice: normalizePractice(raw.practice),
   };
 }
 
@@ -169,6 +265,7 @@ export function loadExtras(): WritingExtras {
     graduation: readKey(KEYS.graduation),
     daily: readKey(KEYS.daily),
     submissions: readKey(KEYS.submissions),
+    practice: readKey(KEYS.practice),
   });
 }
 
@@ -188,11 +285,16 @@ export function saveSubmissions(records: SubmissionRecord[]): void {
   writeKey(KEYS.submissions, records);
 }
 
+export function savePractice(pieces: PracticePiece[]): void {
+  writeKey(KEYS.practice, pieces.slice(0, MAX_PRACTICE_PIECES));
+}
+
 export function saveAllExtras(extras: WritingExtras): void {
   saveLessonNotes(extras.lessonNotes);
   saveGraduation(extras.graduation);
   saveDaily(extras.daily);
   saveSubmissions(extras.submissions);
+  savePractice(extras.practice);
 }
 
 // --- 날짜 도우미 (이 기기 시간 기준) ---

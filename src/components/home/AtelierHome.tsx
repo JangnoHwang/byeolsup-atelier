@@ -40,6 +40,7 @@ interface AtelierHomeProps {
   onAddDaily: (entry: DailyEntry) => void;
   onRemoveDaily: (id: string) => void;
   onNotify: (message: string) => void;
+  onPolishDaily?: (text: string) => void;
 }
 
 export function AtelierHome({
@@ -59,6 +60,7 @@ export function AtelierHome({
   onAddDaily,
   onRemoveDaily,
   onNotify,
+  onPolishDaily,
 }: AtelierHomeProps) {
   // 이어 쓰기: 가장 최근에 고친 내 원고, 가장 최근에 손댄 강의
   const lastBook = [...books]
@@ -296,7 +298,13 @@ export function AtelierHome({
       {/* 오늘의 10분 · 복습 카드 */}
       <div className="grid grid-cols-1 xl:grid-cols-5 gap-4 items-start">
         <div className="xl:col-span-3">
-          <DailyTenMinutes daily={daily} onAdd={onAddDaily} onRemove={onRemoveDaily} onNotify={onNotify} />
+          <DailyTenMinutes
+            daily={daily}
+            onAdd={onAddDaily}
+            onRemove={onRemoveDaily}
+            onNotify={onNotify}
+            onPolish={onPolishDaily}
+          />
         </div>
         <div className="xl:col-span-2">
           <ReviewCards lessonProgress={lessonProgress} onGoAcademy={() => onNavigate('academy')} />
