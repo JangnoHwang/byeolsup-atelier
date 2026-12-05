@@ -72,7 +72,7 @@ export const fieldClass =
   'w-full rounded-xl border border-[#E8DFD1] bg-[#FAF6EE] px-3 py-2 text-sm text-[#2F2822] focus:outline-none focus:border-[#D97757]';
 
 export const primaryBtn =
-  'inline-flex items-center justify-center gap-1.5 min-h-11 px-4 rounded-xl bg-[#D97757] hover:bg-[#C66546] text-white text-xs font-semibold cursor-pointer disabled:opacity-50';
+  'inline-flex items-center justify-center gap-1.5 min-h-11 px-4 rounded-xl bg-[#D97757] hover:bg-[#C66546] text-white text-sm font-bold cursor-pointer disabled:opacity-50';
 
 export const secondaryBtn =
-  'inline-flex items-center justify-center gap-1.5 min-h-11 px-4 rounded-xl border border-[#E8DFD1] bg-[#FFFDF9] hover:bg-[#FAF6EE] text-[#2F2822] text-xs font-semibold cursor-pointer disabled:opacity-50';
+  'inline-flex items-center justify-center gap-1.5 min-h-11 px-4 rounded-xl border border-[#E8DFD1] bg-[#FFFDF9] hover:bg-[#FAF6EE] text-[#2F2822] text-sm font-semibold cursor-pointer disabled:opacity-50';

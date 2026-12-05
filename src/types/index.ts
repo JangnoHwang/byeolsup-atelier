@@ -37,6 +37,117 @@ export interface StoryPage {
   referenceText?: string;
   narrationNote: string;
   illustrationStyle?: ArtStyleId;
+  /** 그림책 구도 (5단계 구도 회의) */
+  composition?: PageComposition;
+  /** 그림 종류: 러프(더미북 시안) / 완성 */
+  imageKind?: 'rough' | 'final';
+}
+
+// --- 그림책 완성 길잡이 (7단계) ---
+export type JourneyStepId = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+export type ExpertRole = 'editor' | 'artDirector' | 'planner';
+
+/** 쪽마다 정하는 그림 구도 */
+export interface PageComposition {
+  /** 가까이(인물 얼굴·손) / 중간 / 멀리(배경 전체) */
+  shot: 'close' | 'medium' | 'wide' | '';
+  /** 글이 들어갈 자리 */
+  textPlace: 'top' | 'bottom' | 'left' | 'right' | 'apart' | '';
+  /** 이 쪽을 넘길 때 궁금해지는 순간인가 */
+  pageTurn: boolean;
+  /** 그림이 글과 다르게(글에 없는 것을) 보여 줄 이야기 */
+  imageStory: string;
+}
+
+/** 전문가가 짚은 고칠 점 하나 (원문 인용 → 문제 → 이유 → 방향 → 예시) */
+export interface ExpertPoint {
+  quote: string;
+  problem: string;
+  why: string;
+  suggestion: string;
+  example: string;
+}
+
+export interface ExpertOpinion {
+  role: ExpertRole;
+  score: number; // 1~5
+  /** 한 줄 평 */
+  verdict: string;
+  /** 자세한 총평 (3~5문장) */
+  overview: string;
+  /** 좋은 점 (원문 인용 포함) */
+  strengths: string[];
+  /** 고칠 점 (자세히) */
+  points: ExpertPoint[];
+}
+
+/** 문장 단위 첨삭(빨간펜) 하나 */
+export interface LineEditItem {
+  id: string;
+  pageId: string;
+  pageNumber: number;
+  /** 원고에 있는 그대로의 문장(구절) */
+  original: string;
+  revised: string;
+  reason: string;
+  category: '맞춤법' | '띄어쓰기' | '문장 길이' | '반복' | '아이 눈높이' | '표현' | '시점·시제' | '기타';
+  status: 'open' | 'applied' | 'skipped';
+}
+
+export interface LineEditSet {
+  id: string;
+  createdAt: string;
+  /** 첨삭 총평 */
+  summary: string;
+  items: LineEditItem[];
+  generatedBy: AIProviderMode;
+}
+
+/** 전문가 합평 기록 */
+export interface ExpertReview {
+  id: string;
+  createdAt: string;
+  /** 원고 합평(2단계) / 더미북 합평(6단계) */
+  round: 'manuscript' | 'dummy';
+  opinions: ExpertOpinion[];
+  /** 세 사람이 같이 말한 것 */
+  agreed: string;
+  /** 고칠 일 목록 */
+  todo: { id: string; text: string; done: boolean }[];
+  generatedBy: AIProviderMode;
+}
+
+/** 판매 점검 기록 */
+export interface MarketCheck {
+  id: string;
+  createdAt: string;
+  /** 1부 끝(글 원고) / 7단계(완성) */
+  stage: 'manuscript' | 'final';
+  targetReader: string;
+  oneLiner: string;
+  difference: string;
+  titleIdeas: string[];
+  coverIdea: string;
+  risks: string[];
+  generatedBy: AIProviderMode;
+}
+
+/** 한 권의 책이 7단계 중 어디까지 왔는지와 단계별 결과 */
+export interface BookJourney {
+  current: JourneyStepId;
+  done: JourneyStepId[];
+  /** 단계별 마지막 저장 시각 (키: '1'~'7') */
+  savedAt: Record<string, string>;
+  reviews: ExpertReview[];
+  /** 문장 단위 첨삭 (최근 것이 앞) */
+  lineEdits: LineEditSet[];
+  marketChecks: MarketCheck[];
+  /** 한 줄 소개 */
+  oneLiner: string;
+  /** 투고 전 AI 규정을 확인했는가 */
+  aiRuleChecked: boolean;
+  /** 완성 그림을 그릴 쪽 id */
+  finalPageIds: string[];
 }
 
 export interface StoryBook {
@@ -65,6 +176,8 @@ export interface StoryBook {
   versions?: BookVersion[];
   /** 졸업 작품 노트에서 옮겨 온 설계 메모 */
   outlineNote?: string;
+  /** 그림책 완성 길잡이 (7단계) 기록 */
+  journey?: BookJourney;
 }
 
 export type SubmissionMode = 'publisher' | 'contest';

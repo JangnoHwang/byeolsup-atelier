@@ -1,25 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity,
   AlertCircle,
   ArrowLeftRight,
   BookOpen,
-  ClipboardList,
   History,
-  Send,
-  CheckSquare,
-  Feather,
   ImagePlus,
+  Info,
   Loader2,
   Maximize2,
-  MessageSquareHeart,
   Minimize2,
+  MoreHorizontal,
   Pause,
   Play,
   Plus,
+  Printer,
   Save,
+  Send,
   Sparkles,
-  Square,
   Trash2,
   Wand2,
   X,
@@ -32,11 +29,17 @@ import {
   STORY_CLOSERS,
   STORY_OPENERS,
 } from '../../data/expressions';
+import { coachManuscript, generateIllustration } from '../../services/aiService';
 import {
-  coachManuscript,
-  diagnoseManuscript,
-  generateIllustration,
-} from '../../services/aiService';
+  compositionPrompt,
+  formatSavedAt,
+  normalizeComposition,
+  normalizeJourney,
+  SHOT_LABELS,
+  TEXT_PLACE_LABELS,
+} from '../../services/journey';
+import { primaryBtn, secondaryBtn } from '../common/ModalShell';
+import { JourneyPanel } from './journey/JourneyPanel';
 import { BookTransferModal } from '../library/BookTransferModal';
 import { SubmissionExportModal } from './SubmissionExportModal';
 import { VersionsModal } from './VersionsModal';
@@ -53,7 +56,6 @@ import type {
   CharacterCard,
   CoachingFeedback,
   ExpressionItem,
-  ManuscriptDiagnosis,
   NavTab,
   StoryBook,
   StoryPage,
@@ -71,9 +73,11 @@ interface WorkshopViewProps {
   onOpenBook: (book: StoryBook) => void;
   onNotify: (message: string) => void;
   onNavigate?: (tab: NavTab) => void;
+  /** 더미북 PDF로 저장 (인쇄 화면) */
+  onPrintBook?: (book: StoryBook) => void;
 }
 
-type RightTab = 'coaching' | 'diagnosis' | 'checklist' | 'treasure';
+type RightTab = 'coaching' | 'checklist' | 'treasure';
 type WorkshopModal = 'submission' | 'versions' | 'transfer' | null;
 type TreasureCategory = ExpressionItem['category'] | 'verbs' | 'formulas';
 
@@ -106,6 +110,7 @@ export function WorkshopView({
   onOpenBook,
   onNotify,
   onNavigate,
+  onPrintBook,
 }: WorkshopViewProps) {
   const activeSourceBook =
     books.find((b) => b.id === selectedBookId) ?? books[0] ?? null;
@@ -120,7 +125,7 @@ export function WorkshopView({
   const [checkedIds, setCheckedIds] = useState<Record<string, boolean>>({});
   const [coaching, setCoaching] = useState<CoachingFeedback | null>(null);
   const [coachingBusy, setCoachingBusy] = useState(false);
-  const [showReference, setShowReference] = useState(true);
+  const [showReference, setShowReference] = useState(false);
   // 편집자 제안을 넣기 전 원고 (되돌리기용)
   const [rewriteUndo, setRewriteUndo] = useState<{
     pageId: string;
@@ -131,14 +136,17 @@ export function WorkshopView({
   const [isSpeakingPage, setIsSpeakingPage] = useState(false);
   const [workshopError, setWorkshopError] = useState<string | null>(null);
   const [openModal, setOpenModal] = useState<WorkshopModal>(null);
-  const [diagnosis, setDiagnosis] = useState<ManuscriptDiagnosis | null>(null);
-  const [diagnosisBusy, setDiagnosisBusy] = useState(false);
   const [showOutline, setShowOutline] = useState(false);
-  const [mobilePane, setMobilePane] = useState<'editor' | 'pages' | 'assistant'>(
-    'editor'
-  );
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
+  const [helperOpen, setHelperOpen] = useState(false);
+  const [showMemo, setShowMemo] = useState(false);
+  const [showRhythm, setShowRhythm] = useState(false);
+  /** null이면 단계·그림 여부로 저절로 정함 */
+  const [showArt, setShowArt] = useState<boolean | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const editorRef = useRef<HTMLElement>(null);
 
   // 자동 저장용: 최신 원고, 마지막으로 저장된 원고(같은 객체면 저장할 것 없음), 최신 저장 함수
   const workingRef = useRef<StoryBook | null>(workingBook);
@@ -171,8 +179,9 @@ export function WorkshopView({
       setWorkingBook(activeSourceBook);
       setPageIdx(0);
       setCoaching(null);
-      setDiagnosis(null);
       setOpenModal(null);
+      setInfoOpen(false);
+      setShowArt(null);
       stopSpeaking();
       setIsSpeakingPage(false);
     }
@@ -240,14 +249,21 @@ export function WorkshopView({
   }, [workingBook]);
 
   /** 그림 주소만 최신 원고에 끼워 넣고 저장 (그 사이 고친 본문 보존) */
-  const applyPageImage = async (bookId: string, pageId: string, url: string): Promise<boolean> => {
+  const applyPageImage = async (
+    bookId: string,
+    pageId: string,
+    url: string,
+    kind?: 'rough' | 'final'
+  ): Promise<boolean> => {
     const latest = workingRef.current;
     if (!latest || latest.id !== bookId || !latest.pages.some((p) => p.id === pageId)) {
       return false;
     }
     const next: StoryBook = {
       ...latest,
-      pages: latest.pages.map((p) => (p.id === pageId ? { ...p, imageUrl: url, isSketch: false } : p)),
+      pages: latest.pages.map((p) =>
+        p.id === pageId ? { ...p, imageUrl: url, isSketch: false, imageKind: kind ?? p.imageKind } : p
+      ),
       coverImageUrl: latest.coverImageUrl || url,
     };
     workingRef.current = next;
@@ -364,8 +380,8 @@ export function WorkshopView({
   };
 
   const handleSaveChanges = async () => {
-    const saved = await persistBook(workingBook);
-    onNotify(`《${saved.title}》 원고를 저장했어요!`);
+    const saved = await persistBook(workingRef.current ?? workingBook);
+    onNotify(`《${saved.title}》 원고를 저장했어요.`);
   };
 
   const handleAddPage = async () => {
@@ -375,7 +391,7 @@ export function WorkshopView({
       pageNumber: nextNum,
       text: '',
       sceneDescription: '',
-      imagePrompt: workingBook.characterBiblePrompt,
+      imagePrompt: '',
       narrationNote: '',
     };
     const nextBook = {
@@ -390,6 +406,13 @@ export function WorkshopView({
 
   const handleDeleteCurrentPage = async () => {
     if (workingBook.pages.length <= 1) return;
+    const hasText = currentPage.text.trim().length > 0;
+    if (
+      !window.confirm(
+        `${currentPage.pageNumber}쪽을 지울까요?${hasText ? '\n이 쪽에 쓴 글도 함께 사라져요. (지우기 전에 「판본 저장」을 해 두면 되살릴 수 있어요)' : ''}`
+      )
+    )
+      return;
     const nextPages = workingBook.pages
       .filter((_, idx) => idx !== pageIdx)
       .map((p, idx) => ({ ...p, pageNumber: idx + 1 }));
@@ -463,23 +486,6 @@ export function WorkshopView({
     }
   };
 
-  const handleDiagnose = async () => {
-    setWorkshopError(null);
-    setDiagnosisBusy(true);
-    setRightTab('diagnosis');
-    try {
-      const res = await diagnoseManuscript({ book: workingBook, settings });
-      setDiagnosis(res);
-      onNotify('원고 전체 진단이 나왔어요.');
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : '진단 중 문제가 생겼어요.';
-      setWorkshopError(msg);
-      onNotify(msg);
-    } finally {
-      setDiagnosisBusy(false);
-    }
-  };
-
   const handleApplyRewrite = () => {
     if (!coaching?.rewriteSuggestion || !currentPage) return;
     setRewriteUndo({
@@ -505,10 +511,18 @@ export function WorkshopView({
     const pageId = currentPage.id;
     const pageNumber = currentPage.pageNumber;
     try {
-      const prompt =
-        currentPage.imagePrompt.trim() ||
-        currentPage.sceneDescription.trim() ||
-        currentPage.text.trim();
+      // 그림 장면 메모 → (책 공통 인물 설명과 다른) 그림 지시문 → 본문 순, 구도 의견을 덧붙인다
+      const ownPrompt =
+        currentPage.imagePrompt.trim() && currentPage.imagePrompt.trim() !== workingBook.characterBiblePrompt.trim()
+          ? currentPage.imagePrompt.trim()
+          : '';
+      const prompt = [
+        currentPage.sceneDescription.trim() || ownPrompt || currentPage.text.trim().slice(0, 300),
+        normalizeComposition(currentPage.composition).imageStory,
+        compositionPrompt(normalizeComposition(currentPage.composition)),
+      ]
+        .filter(Boolean)
+        .join(', ');
       const url = await generateIllustration({
         scenePrompt: prompt,
         characterBible: workingBook.characterBiblePrompt,
@@ -516,7 +530,7 @@ export function WorkshopView({
         settings,
       });
       const applied = await applyPageImage(bookId, pageId, url);
-      if (applied) onNotify(`${pageNumber}쪽 삽화를 그려 넣었어요!`);
+      if (applied) onNotify(`${pageNumber}쪽 그림을 그려 넣었어요.`);
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : '삽화 생성에 실패했어요.';
@@ -537,7 +551,7 @@ export function WorkshopView({
       if (typeof reader.result === 'string') {
         try {
           const applied = await applyPageImage(bookId, pageId, reader.result);
-          if (applied) onNotify('업로드한 그림을 페이지에 적용했어요!');
+          if (applied) onNotify('내 그림을 이 쪽에 넣었어요.');
         } catch (err) {
           setWorkshopError(err instanceof Error ? err.message : '그림을 넣지 못했어요.');
         }
@@ -577,106 +591,140 @@ export function WorkshopView({
     (item) => item.category === treasureCat
   );
 
+  const journeyStep = normalizeJourney(workingBook.journey).current;
+  const isDirty = workingBook !== savedSnapshotRef.current;
+  const savedLabel = isDirty ? '고친 내용 저장 중…' : `저장됨 · ${formatSavedAt(workingBook.updatedAt)}`;
+  const artOpen = showArt ?? (journeyStep >= 6 || Boolean(currentPage.imageUrl && !currentPage.isSketch));
+  const composition = normalizeComposition(currentPage.composition);
+
+  const goToPage = (idx: number) => {
+    stopSpeaking();
+    setIsSpeakingPage(false);
+    setPageIdx(idx);
+    window.setTimeout(() => editorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30);
+  };
+
+  const menuItem =
+    'w-full min-h-11 px-4 flex items-center gap-2.5 text-left text-sm text-[#2F2822] hover:bg-[#FAF6EE] cursor-pointer disabled:opacity-40';
+  const toolBtn = (on: boolean) =>
+    `min-h-11 px-3 rounded-xl text-sm font-semibold cursor-pointer ${
+      on ? 'bg-[#F3ECE0] text-[#2F2822]' : 'text-[#6B5E52] hover:bg-[#FAF6EE]'
+    }`;
+  const inputClass =
+    'w-full min-h-11 rounded-xl border border-[#E8DFD1] bg-[#FAF6EE] px-3 text-sm text-[#2F2822] focus:outline-none focus:border-[#D97757]';
+
+  const pageLabel = (p: StoryPage) =>
+    p.imageUrl && !p.isSketch ? (p.imageKind === 'rough' ? '러프' : '그림') : '';
+
   return (
-    <div className="space-y-5">
-      {/* 상단 작품 선택 & 액션 바 */}
-      <div className="atelier-card rounded-3xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[240px]">
-          <select
-            value={workingBook.id}
-            onChange={(e) => onSelectBookId(e.target.value)}
-            className="rounded-xl border border-[#E8DFD1] bg-[#FAF6EE] px-3 py-2 text-sm font-semibold text-[#2F2822] max-w-[280px]"
-            aria-label="작업할 동화책 선택"
-          >
-            {books.map((b) => (
-              <option key={b.id} value={b.id}>
-                《{b.title}》 ({(AGE_GROUP_META[b.ageGroup] ?? AGE_GROUP_META.kindergarten).label})
-              </option>
-            ))}
-          </select>
-
+    <div className="space-y-4">
+      {/* 위쪽 줄: 작품 선택 · 저장 · 그림책으로 보기 · 더보기 */}
+      <div className="atelier-card rounded-2xl p-3 sm:p-4 flex items-center gap-2">
+        <select
+          value={workingBook.id}
+          onChange={(e) => onSelectBookId(e.target.value)}
+          className="flex-1 min-w-0 min-h-11 rounded-xl border border-[#E8DFD1] bg-[#FAF6EE] px-3 text-sm font-semibold text-[#2F2822]"
+          aria-label="작업할 동화책 고르기"
+        >
+          {books.map((b) => (
+            <option key={b.id} value={b.id}>
+              《{b.title}》
+            </option>
+          ))}
+        </select>
+        <span className="hidden md:block text-xs text-[#6B5E52] whitespace-nowrap" role="status">
+          {savedLabel}
+        </span>
+        <button
+          type="button"
+          className={`${secondaryBtn} shrink-0 whitespace-nowrap px-3`}
+          onClick={() => void handleSaveChanges()}
+        >
+          <Save className="w-4 h-4" />
+          <span>
+            <span className="hidden sm:inline">지금 </span>저장
+          </span>
+        </button>
+        <button
+          type="button"
+          className={`${primaryBtn.replace('inline-flex', 'hidden sm:inline-flex')} whitespace-nowrap`}
+          onClick={() => onOpenBook(workingBook)}
+        >
+          <BookOpen className="w-4 h-4" />
+          그림책으로 보기
+        </button>
+        <div className="relative shrink-0">
           <button
             type="button"
-            onClick={() => void createBlankBook()}
-            className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-[#E8DFD1] bg-[#FFFDF9] hover:bg-[#FAF6EE] text-xs font-semibold text-[#2F2822] cursor-pointer"
+            onClick={() => setMoreOpen((v) => !v)}
+            aria-expanded={moreOpen}
+            aria-label="더보기"
+            className="w-11 h-11 inline-flex items-center justify-center rounded-xl border border-[#E8DFD1] bg-[#FFFDF9] hover:bg-[#FAF6EE] text-[#2F2822] cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5" />
-            <span>빈 원고지 새로 쓰기</span>
+            <MoreHorizontal className="w-5 h-5" />
           </button>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setFocusMode((v) => !v)}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer ${
-              focusMode
-                ? 'bg-[#2F2822] border-[#2F2822] text-white'
-                : 'bg-[#FAF6EE] border-[#E8DFD1] text-[#2F2822]'
-            }`}
-          >
-            {focusMode ? (
-              <Minimize2 className="w-3.5 h-3.5" />
-            ) : (
-              <Maximize2 className="w-3.5 h-3.5" />
-            )}
-            <span>{focusMode ? '전체 도구 보기' : '집중 집필 모드'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void handleSaveChanges()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#6E8B74] hover:bg-[#5B7660] text-white text-xs font-semibold cursor-pointer"
-          >
-            <Save className="w-3.5 h-3.5" />
-            <span>원고 저장</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onOpenBook(workingBook)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#D97757] hover:bg-[#C66546] text-white text-xs font-semibold cursor-pointer"
-          >
-            <BookOpen className="w-3.5 h-3.5" />
-            <span>그림책으로 보기</span>
-          </button>
-        </div>
-
-        {/* 투고·판본·옮기기 */}
-        <div className="w-full flex flex-wrap items-center gap-2 pt-3 border-t border-[#EFE7DA]">
-          <button
-            type="button"
-            onClick={() => setOpenModal('submission')}
-            className="inline-flex items-center gap-1.5 min-h-10 px-3 rounded-xl border border-[#ECCAC0] bg-[#F9EAE4]/70 hover:bg-[#F9EAE4] text-[#B35638] text-xs font-semibold cursor-pointer"
-          >
-            <Send className="w-3.5 h-3.5" />
-            <span>투고 원고 만들기 (A4)</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setOpenModal('versions')}
-            className="inline-flex items-center gap-1.5 min-h-10 px-3 rounded-xl border border-[#C9DEC9] bg-[#EAF1EB]/60 hover:bg-[#EAF1EB] text-[#3C5B42] text-xs font-semibold cursor-pointer"
-          >
-            <History className="w-3.5 h-3.5" />
-            <span>판본 저장·비교{workingBook.versions?.length ? ` (${workingBook.versions.length})` : ''}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleDiagnose()}
-            disabled={diagnosisBusy}
-            className="inline-flex items-center gap-1.5 min-h-10 px-3 rounded-xl border border-[#E8DFD1] bg-[#FAF6EE] hover:bg-[#F3ECE0] text-[#2F2822] text-xs font-semibold cursor-pointer disabled:opacity-50"
-          >
-            <ClipboardList className="w-3.5 h-3.5" />
-            <span>{diagnosisBusy ? '원고 전체를 읽는 중...' : '원고 전체 진단'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setOpenModal('transfer')}
-            className="inline-flex items-center gap-1.5 min-h-10 px-3 rounded-xl border border-[#DDD5EB] bg-[#F0EDF6]/60 hover:bg-[#F0EDF6] text-[#675785] text-xs font-semibold cursor-pointer"
-          >
-            <ArrowLeftRight className="w-3.5 h-3.5" />
-            <span>다른 기기로 옮기기</span>
-          </button>
+          {moreOpen && (
+            <>
+              <button
+                type="button"
+                aria-label="더보기 닫기"
+                className="fixed inset-0 z-40 cursor-default"
+                onClick={() => setMoreOpen(false)}
+              />
+              <div className="absolute right-0 top-full mt-2 z-50 w-64 atelier-card rounded-2xl py-2 shadow-lg">
+                {(
+                  [
+                    ['그림책으로 보기', <BookOpen key="i" className="w-4 h-4" />, () => onOpenBook(workingBook), 'sm:hidden'],
+                    ['작품 정보 (제목·나이)', <Info key="i" className="w-4 h-4" />, () => setInfoOpen((v) => !v), ''],
+                    ['새 원고지 열기', <Plus key="i" className="w-4 h-4" />, () => void createBlankBook(), ''],
+                    [
+                      focusMode ? '집중 모드 끝내기' : '집중 모드 (원고지만 보기)',
+                      focusMode ? <Minimize2 key="i" className="w-4 h-4" /> : <Maximize2 key="i" className="w-4 h-4" />,
+                      () => setFocusMode((v) => !v),
+                      '',
+                    ],
+                    [
+                      `판본 저장·비교${workingBook.versions?.length ? ` (${workingBook.versions.length})` : ''}`,
+                      <History key="i" className="w-4 h-4" />,
+                      () => setOpenModal('versions'),
+                      '',
+                    ],
+                    ['투고 원고 만들기 (A4)', <Send key="i" className="w-4 h-4" />, () => setOpenModal('submission'), ''],
+                    ...(onPrintBook
+                      ? [['더미북 PDF로 저장', <Printer key="i" className="w-4 h-4" />, () => onPrintBook(workingBook), ''] as const]
+                      : []),
+                    ['다른 기기로 옮기기', <ArrowLeftRight key="i" className="w-4 h-4" />, () => setOpenModal('transfer'), ''],
+                  ] as const
+                ).map(([label, icon, act, cls]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    className={`${menuItem} ${cls}`}
+                    onClick={() => {
+                      setMoreOpen(false);
+                      act();
+                    }}
+                  >
+                    {icon}
+                    {label}
+                  </button>
+                ))}
+                <div className="my-1 border-t border-[#EFE7DA]" />
+                <button
+                  type="button"
+                  className={`${menuItem} text-[#B35638]`}
+                  disabled={workingBook.pages.length <= 1}
+                  onClick={() => {
+                    setMoreOpen(false);
+                    void handleDeleteCurrentPage();
+                  }}
+                >
+                  <Trash2 className="w-4 h-4" />
+                  지금 보는 {currentPage.pageNumber}쪽 지우기
+                </button>
+              </div>
+            </>
+          )}
         </div>
       </div>
 
@@ -716,17 +764,98 @@ export function WorkshopView({
         />
       )}
 
-      {/* 상세 오류 안내 배너 */}
+      {/* 작품 정보 */}
+      {infoOpen && (
+        <section className="atelier-card rounded-2xl p-4 sm:p-5 space-y-4" aria-label="작품 정보">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-lg font-bold text-[#2F2822]">작품 정보</h3>
+            <button
+              type="button"
+              onClick={() => setInfoOpen(false)}
+              aria-label="작품 정보 닫기"
+              className="w-11 h-11 inline-flex items-center justify-center rounded-xl text-[#6B5E52] hover:bg-[#FAF6EE] cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <label className="block space-y-1.5">
+              <span className="text-sm text-[#6B5E52]">동화 제목</span>
+              <input
+                type="text"
+                value={workingBook.title}
+                onChange={(e) => setWorkingBook({ ...workingBook, title: e.target.value })}
+                className={`${inputClass} font-serif-book font-bold`}
+              />
+            </label>
+            <label className="block space-y-1.5">
+              <span className="text-sm text-[#6B5E52]">읽을 아이 나이</span>
+              <select
+                value={workingBook.ageGroup}
+                onChange={(e) => setWorkingBook({ ...workingBook, ageGroup: e.target.value as AgeGroup })}
+                className={inputClass}
+              >
+                {(Object.keys(AGE_GROUP_META) as AgeGroup[]).map((age) => (
+                  <option key={age} value={age}>
+                    {AGE_GROUP_META[age].label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {workingBook.outlineNote && (
+            <div className="rounded-xl bg-[#FAF6EE] p-3 space-y-2">
+              <button
+                type="button"
+                onClick={() => setShowOutline((v) => !v)}
+                className="w-full min-h-11 flex items-center justify-between text-sm font-semibold text-[#2F2822] cursor-pointer"
+              >
+                <span>졸업 작품 노트 (설계 메모)</span>
+                <span className="text-[#6B5E52]">{showOutline ? '접기' : '펼치기'}</span>
+              </button>
+              {showOutline && (
+                <p className="text-sm text-[#2F2822] leading-relaxed whitespace-pre-line max-h-80 overflow-y-auto">
+                  {workingBook.outlineNote}
+                </p>
+              )}
+            </div>
+          )}
+          {(linkedChars.length > 0 || linkedWorlds.length > 0) && (
+            <div className="space-y-2">
+              <span className="text-sm text-[#6B5E52]">나오는 캐릭터 · 배경</span>
+              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {linkedChars.map((c) => (
+                  <li key={c.id} className="rounded-xl bg-[#FAF6EE] p-3 text-sm">
+                    <div className="font-bold text-[#2F2822]">{c.name}</div>
+                    {c.catchphrase && <div className="text-[#6B5E52]">{c.catchphrase}</div>}
+                  </li>
+                ))}
+                {linkedWorlds.map((w) => (
+                  <li key={w.id} className="rounded-xl bg-[#FAF6EE] p-3 text-sm">
+                    <div className="font-bold text-[#2F2822]">{w.name}</div>
+                    {w.magicRule && <div className="text-[#6B5E52]">{w.magicRule}</div>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* 오류 안내 */}
       {workshopError && (
-        <div className="rounded-2xl bg-[#F9EAE4] border border-[#D97757] p-4 flex items-start justify-between gap-3 text-xs sm:text-sm text-[#B35638]">
+        <div
+          className="rounded-2xl bg-[#F9EAE4] p-4 flex items-start justify-between gap-3 text-sm text-[#B35638]"
+          role="alert"
+        >
           <div className="flex items-start gap-2.5">
-            <AlertCircle className="w-4.5 h-4.5 shrink-0 mt-0.5" />
+            <AlertCircle className="w-5 h-5 shrink-0" />
             <p className="leading-relaxed">{workshopError}</p>
           </div>
           <button
             type="button"
             onClick={() => setWorkshopError(null)}
-            className="p-1 rounded-lg hover:bg-black/5 cursor-pointer"
+            className="w-11 h-11 -m-2 inline-flex items-center justify-center rounded-xl cursor-pointer"
             aria-label="오류 알림 닫기"
           >
             <X className="w-4 h-4" />
@@ -734,872 +863,518 @@ export function WorkshopView({
         </div>
       )}
 
-      {/* 모바일 전용 3단 전환 세그먼트 */}
+      {/* 7단계 길잡이 */}
       {!focusMode && (
-        <div className="xl:hidden grid grid-cols-3 gap-1.5 rounded-2xl bg-[#FFFDF9] border border-[#E8DFD1] p-1.5">
-          {(
-            [
-              { id: 'editor', label: '원고지 · 리듬' },
-              { id: 'pages', label: `장면 (${workingBook.pages.length}쪽)` },
-              { id: 'assistant', label: '편집자 · 보물' },
-            ] as const
-          ).map((pane) => (
-            <button
-              key={pane.id}
-              type="button"
-              onClick={() => setMobilePane(pane.id)}
-              className={`py-2 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
-                mobilePane === pane.id
-                  ? 'bg-[#D97757] text-white'
-                  : 'text-[#6B5E52]'
-              }`}
-            >
-              {pane.label}
-            </button>
-          ))}
-        </div>
+        <JourneyPanel
+          book={workingBook}
+          settings={settings}
+          onChangeBook={(next) => {
+            workingRef.current = next;
+            setWorkingBook(next);
+          }}
+          onSaveBook={async (next) => {
+            workingRef.current = next;
+            setWorkingBook(next);
+            await persistBook(next);
+          }}
+          getLatestBook={() => workingRef.current}
+          onSetPageImage={(pageId, url, kind) =>
+            applyPageImage(workingRef.current?.id ?? workingBook.id, pageId, url, kind)
+          }
+          onGoToPage={goToPage}
+          onOpenSubmission={() => setOpenModal('submission')}
+          onOpenBook={() => onOpenBook(workingRef.current ?? workingBook)}
+          onPrintBook={onPrintBook ? () => onPrintBook(workingRef.current ?? workingBook) : undefined}
+          onOpenSubmissionLog={onNavigate ? () => onNavigate('submissions') : undefined}
+          onNotify={onNotify}
+        />
       )}
 
-      {/* 3단 집필실 그리드 */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        {/* 좌측: 책 정보 & 장면 페이지 목차 */}
+      {/* 쪽 목록 · 원고지 · 도움받기 */}
+      <div
+        className={`grid grid-cols-1 gap-4 items-start ${
+          focusMode ? '' : helperOpen ? 'xl:grid-cols-[220px_1fr_320px]' : 'xl:grid-cols-[220px_1fr]'
+        }`}
+      >
         {!focusMode && (
-          <aside
-            className={`${
-              mobilePane === 'pages' ? 'block' : 'hidden xl:block'
-            } xl:col-span-3 atelier-card rounded-3xl p-4 space-y-4`}
-          >
-            <div className="space-y-2 border-b border-[#EFE7DA] pb-4">
-              <label className="block space-y-1">
-                <span className="text-[11px] font-bold text-[#6B5E52]">
-                  동화 제목
-                </span>
-                <input
-                  type="text"
-                  value={workingBook.title}
-                  onChange={(e) =>
-                    setWorkingBook({ ...workingBook, title: e.target.value })
-                  }
-                  className="w-full rounded-xl border border-[#E8DFD1] bg-[#FAF6EE] px-2.5 py-1.5 text-sm font-serif-book font-bold text-[#2F2822]"
-                />
-              </label>
-
-              <label className="block space-y-1">
-                <span className="text-[11px] font-bold text-[#6B5E52]">
-                  대상 연령
-                </span>
-                <select
-                  value={workingBook.ageGroup}
-                  onChange={(e) =>
-                    setWorkingBook({
-                      ...workingBook,
-                      ageGroup: e.target.value as AgeGroup,
-                    })
-                  }
-                  className="w-full rounded-xl border border-[#E8DFD1] bg-[#FAF6EE] px-2.5 py-1.5 text-xs text-[#2F2822]"
-                >
-                  {(Object.keys(AGE_GROUP_META) as AgeGroup[]).map((age) => (
-                    <option key={age} value={age}>
-                      {AGE_GROUP_META[age].label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+          <aside className="hidden xl:block atelier-card rounded-2xl p-3 space-y-2" aria-label="쪽 목록">
+            <div className="flex items-center justify-between px-1">
+              <span className="text-sm font-bold text-[#2F2822]">쪽 목록 ({workingBook.pages.length})</span>
+              <button
+                type="button"
+                onClick={() => void handleAddPage()}
+                className="min-h-11 px-2 inline-flex items-center gap-1 text-sm font-semibold text-[#B35638] hover:underline cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />쪽 추가
+              </button>
             </div>
-
-            {workingBook.outlineNote && (
-              <div className="rounded-2xl border border-[#EED9A1] bg-[#FCF4DF]/60 p-3 space-y-2">
-                <button
-                  type="button"
-                  onClick={() => setShowOutline((v) => !v)}
-                  className="w-full flex items-center justify-between text-xs font-bold text-[#8A6719] cursor-pointer"
-                >
-                  <span>졸업 작품 노트 (설계 메모)</span>
-                  <span>{showOutline ? '접기' : '펼치기'}</span>
-                </button>
-                {showOutline && (
-                  <p className="text-[11px] text-[#2F2822] leading-relaxed whitespace-pre-line max-h-[320px] overflow-y-auto">
-                    {workingBook.outlineNote}
-                  </p>
-                )}
-              </div>
-            )}
-
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-[#2F2822]">
-                  장면 목록 ({workingBook.pages.length}쪽)
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void handleAddPage()}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#D97757] hover:underline cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>쪽 추가</span>
-                </button>
-              </div>
-
-              <div className="space-y-1.5 max-h-[340px] overflow-y-auto pr-1">
-                {workingBook.pages.map((p, idx) => {
-                  const active = idx === pageIdx;
-                  return (
+            <ol className="space-y-1 max-h-[560px] overflow-y-auto">
+              {workingBook.pages.map((p, idx) => {
+                const active = idx === pageIdx;
+                const tag = pageLabel(p);
+                return (
+                  <li key={p.id}>
                     <button
-                      key={p.id}
                       type="button"
-                      onClick={() => {
-                        stopSpeaking();
-                        setIsSpeakingPage(false);
-                        setPageIdx(idx);
-                      }}
-                      className={`w-full text-left px-3 py-2.5 rounded-xl border transition-all cursor-pointer ${
-                        active
-                          ? 'bg-[#F9EAE4] border-[#D97757]'
-                          : 'bg-[#FAF6EE]/70 border-transparent hover:border-[#E8DFD1]'
+                      onClick={() => goToPage(idx)}
+                      aria-current={active ? 'page' : undefined}
+                      className={`w-full text-left px-3 py-2 rounded-xl cursor-pointer ${
+                        active ? 'bg-[#F9EAE4]' : 'hover:bg-[#FAF6EE]'
                       }`}
                     >
-                      <div className="flex items-center justify-between text-xs font-bold text-[#2F2822]">
+                      <span className="flex items-center justify-between text-sm font-bold text-[#2F2822]">
                         <span>{p.pageNumber}쪽</span>
-                        {p.imageUrl && (
-                          <span className="text-[10px] text-[#6E8B74]">삽화 있음</span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-[#6B5E52] line-clamp-1 mt-0.5">
-                        {p.text || '비어 있는 페이지'}
-                      </p>
+                        {tag && <span className="text-xs font-semibold text-[#3C5B42]">{tag}</span>}
+                      </span>
+                      <span className="block text-xs text-[#6B5E52] truncate">{p.text.trim() || '빈 쪽'}</span>
                     </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* 연결 캐릭터/세계관 미니 카드 */}
-            {(linkedChars.length > 0 || linkedWorlds.length > 0) && (
-              <div className="pt-3 border-t border-[#EFE7DA] space-y-2">
-                <span className="text-[11px] font-bold text-[#6B5E52]">
-                  출연 캐릭터 · 배경 메모
-                </span>
-                {linkedChars.map((c) => (
-                  <div
-                    key={c.id}
-                    className="rounded-xl bg-[#FAF6EE] border border-[#E8DFD1] p-2.5 text-[11px]"
-                  >
-                    <div className="font-bold text-[#2F2822]">{c.name}</div>
-                    {c.catchphrase && (
-                      <div className="text-[#6B5E52] italic mt-0.5">
-                        {c.catchphrase}
-                      </div>
-                    )}
-                  </div>
-                ))}
-                {linkedWorlds.map((w) => (
-                  <div
-                    key={w.id}
-                    className="rounded-xl bg-[#EAF1EB]/60 border border-[#C9DEC9] p-2.5 text-[11px]"
-                  >
-                    <div className="font-bold text-[#3C5B42]">{w.name}</div>
-                    {w.magicRule && (
-                      <div className="text-[#44634A] mt-0.5">{w.magicRule}</div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
+                  </li>
+                );
+              })}
+            </ol>
           </aside>
         )}
 
-        {/* 중앙: 원고지 에디터 + 삽화 + 실시간 리듬 HUD */}
+        {/* 원고지 */}
         <section
-          className={`${
-            focusMode
-              ? 'xl:col-span-12 max-w-4xl mx-auto w-full'
-              : `${mobilePane === 'editor' ? 'block' : 'hidden xl:block'} xl:col-span-5`
-          } space-y-5`}
+          ref={editorRef}
+          className={`atelier-card rounded-2xl p-4 sm:p-5 space-y-4 scroll-mt-20 ${
+            focusMode ? 'max-w-3xl mx-auto w-full' : ''
+          }`}
+          aria-label="원고지"
         >
-          <div className="atelier-card rounded-3xl p-5 sm:p-6 space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Feather className="w-4 h-4 text-[#D97757]" />
-                <h3 className="font-serif-book font-bold text-lg text-[#2F2822]">
-                  {currentPage.pageNumber}쪽 원고지
-                </h3>
-                {currentPage.aiAssisted && (
-                  <span
-                    className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#F3ECFA] text-[#6B4A8A]"
-                    title="AI가 쓰거나 고친 문장이 들어 있어요. 투고 전에 직접 고쳐 쓰세요."
-                  >
-                    AI 도움
-                  </span>
-                )}
-              </div>
-
-              <div className="flex items-center gap-2">
+          {/* 휴대폰: 쪽 칩줄 */}
+          {!focusMode && (
+            <div className="xl:hidden flex gap-2 overflow-x-auto whitespace-nowrap pb-1" aria-label="쪽 고르기">
+              {workingBook.pages.map((p, idx) => (
                 <button
+                  key={p.id}
                   type="button"
-                  onClick={handleToggleSpeakPage}
-                  className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer ${
-                    isSpeakingPage
-                      ? 'bg-[#6E8B74] text-white'
-                      : 'bg-[#FAF6EE] border border-[#E8DFD1] text-[#2F2822]'
+                  onClick={() => goToPage(idx)}
+                  aria-current={idx === pageIdx ? 'page' : undefined}
+                  className={`shrink-0 min-h-11 min-w-11 px-3 rounded-xl text-sm font-semibold cursor-pointer ${
+                    idx === pageIdx ? 'bg-[#F9EAE4] text-[#B35638]' : 'bg-[#FAF6EE] text-[#6B5E52]'
                   }`}
                 >
-                  {isSpeakingPage ? (
-                    <>
-                      <Pause className="w-3.5 h-3.5" />
-                      <span>멈춤</span>
-                    </>
-                  ) : (
-                    <>
-                      <Play className="w-3.5 h-3.5" />
-                      <span>이 쪽 들어보기</span>
-                    </>
-                  )}
+                  {p.pageNumber}쪽
                 </button>
-                {isSpeakingPage && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      stopSpeaking();
-                      setIsSpeakingPage(false);
-                    }}
-                    className="p-1.5 rounded-lg border border-[#E8DFD1] text-[#6B5E52] cursor-pointer"
-                  >
-                    <Square className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                {workingBook.pages.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => void handleDeleteCurrentPage()}
-                    className="p-1.5 rounded-lg border border-[#E8DFD1] text-[#B35638] hover:bg-[#F9EAE4] cursor-pointer"
-                    aria-label="현재 쪽 삭제"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
+              ))}
+              <button
+                type="button"
+                onClick={() => void handleAddPage()}
+                className="shrink-0 min-h-11 px-3 rounded-xl text-sm font-semibold text-[#B35638] cursor-pointer"
+              >
+                + 쪽
+              </button>
             </div>
+          )}
 
-            {/* AI 초안 참고 글 (내 글로 다시 쓰기) */}
-            {currentPage.referenceText && (
-              <div className="rounded-2xl border border-dashed border-[#C9B8DC] bg-[#F7F3FB] p-3.5 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-[#6B4A8A]">
-                    AI 초안 (참고용) — 보고 내 말로 바꿔 써 보세요
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowReference((v) => !v)}
-                    className="min-h-9 px-2.5 rounded-lg text-xs font-semibold text-[#6B4A8A] hover:bg-[#EDE4F6] cursor-pointer"
-                  >
-                    {showReference ? '접기' : '펼치기'}
-                  </button>
-                </div>
-                {showReference && (
-                  <>
-                    <p className="font-serif-book text-sm text-[#5C5266] leading-relaxed whitespace-pre-line">
-                      {currentPage.referenceText}
-                    </p>
-                    <p className="text-[11px] text-[#7A6B88] leading-relaxed">
-                      힌트: 주인공의 행동이나 소리 하나를 내 경험에서 가져와 바꿔 보세요. 막히면
-                      한 문장만 먼저 써도 괜찮아요.
-                    </p>
-                    {!currentPage.text.trim() && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateCurrentPage({
-                            text: currentPage.referenceText ?? '',
-                            aiAssisted: true,
-                          })
-                        }
-                        className="min-h-9 px-3 rounded-lg border border-[#C9B8DC] text-xs font-semibold text-[#6B4A8A] hover:bg-[#EDE4F6] cursor-pointer"
-                      >
-                        AI 글을 가져와서 고쳐 쓰기
-                      </button>
-                    )}
-                  </>
-                )}
-              </div>
-            )}
-
-            {/* 원고지 텍스트에어리어 */}
-            <textarea
-              ref={textareaRef}
-              rows={7}
-              value={currentPage.text}
-              onChange={(e) => updateCurrentPage({ text: e.target.value })}
-              placeholder={
-                currentPage.referenceText
-                  ? '위 AI 초안을 보며, 이 쪽 이야기를 내 문장으로 써 보세요...'
-                  : '아이에게 들려줄 다정한 이야기를 적어 보세요...'
-              }
-              className="w-full manuscript-paper rounded-2xl border border-[#E8DFD1] px-4 py-3 font-serif-book text-base sm:text-lg text-[#2F2822] focus:outline-none focus:border-[#D97757]"
-            />
-
-            {/* 원고지 매수 */}
-            {pagePaper && bookPaper && (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#6B5E52]">
-                <span>
-                  이 쪽 <strong className="text-[#2F2822]">{pagePaper.charCount}자</strong>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h3 className="font-serif-book font-bold text-lg text-[#2F2822]">{currentPage.pageNumber}쪽</h3>
+              {currentPage.aiAssisted && (
+                <span
+                  className="text-xs font-bold px-2 py-0.5 rounded-full bg-[#F0EDF6] text-[#675785]"
+                  title="AI가 쓰거나 고친 문장이 들어 있어요. 투고 전에 직접 고쳐 쓰세요."
+                >
+                  AI 도움
                 </span>
-                <span aria-hidden="true">·</span>
-                <span>
-                  책 전체 <strong className="text-[#2F2822]">{bookPaper.charCount}자</strong>,
-                  200자 원고지 약{' '}
-                  <strong className="text-[#2F2822]">{bookPaper.sheets}매</strong>
-                </span>
-                {aiPageCount > 0 && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span className="text-[#6B4A8A]">AI 도움 {aiPageCount}쪽</span>
-                  </>
-                )}
-              </div>
-            )}
-
-            {/* 장면 설명 & 낭독 팁 */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label className="space-y-1">
-                <span className="text-[11px] font-bold text-[#6B5E52]">
-                  그림 장면 메모
-                </span>
-                <input
-                  type="text"
-                  value={currentPage.sceneDescription}
-                  onChange={(e) =>
-                    updateCurrentPage({ sceneDescription: e.target.value })
-                  }
-                  placeholder="그림에 들어갈 장면을 간단히 적어 보세요"
-                  className="w-full rounded-xl border border-[#E8DFD1] bg-[#FAF6EE] px-3 py-2 text-xs text-[#2F2822]"
-                />
-              </label>
-
-              <label className="space-y-1">
-                <span className="text-[11px] font-bold text-[#6B5E52]">
-                  읽어 주기 메모
-                </span>
-                <input
-                  type="text"
-                  value={currentPage.narrationNote}
-                  onChange={(e) =>
-                    updateCurrentPage({ narrationNote: e.target.value })
-                  }
-                  placeholder="예: 속삭이듯 천천히 읽어 주세요"
-                  className="w-full rounded-xl border border-[#E8DFD1] bg-[#FAF6EE] px-3 py-2 text-xs text-[#2F2822]"
-                />
-              </label>
+              )}
             </div>
-
-            {/* 실시간 동화구연 리듬 HUD */}
-            {rhythmReport && (
-              <div className="rounded-2xl bg-[#FAF6EE] border border-[#E8DFD1] p-4 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-[#2F2822] flex items-center gap-1.5">
-                    <Activity className="w-4 h-4 text-[#6E8B74]" />
-                    소리 내어 읽기 점검 (퇴고용)
-                  </span>
-                  <span
-                    className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
-                      rhythmReport.scoreLabel === '아주 좋아요'
-                        ? 'bg-[#EAF1EB] text-[#3C5B42]'
-                        : rhythmReport.scoreLabel === '조금 다듬어요'
-                        ? 'bg-[#FCF4DF] text-[#8A6719]'
-                        : 'bg-[#F9EAE4] text-[#B35638]'
-                    }`}
-                  >
-                    {rhythmReport.scoreLabel}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2 text-center">
-                  <div className="rounded-xl bg-[#FFFDF9] border border-[#EFE7DA] py-2 px-1">
-                    <div className="text-[10px] text-[#8B7B6B]">평균 문장 길이</div>
-                    <div className="text-sm font-bold text-[#2F2822]">
-                      {rhythmReport.avgCharsPerSentence}자
-                      <span className="text-[10px] font-normal text-[#8B7B6B]">
-                        {' '}
-                        / {rhythmReport.recommendedMaxChars}자
-                      </span>
-                    </div>
-                  </div>
-                  <div className="rounded-xl bg-[#FFFDF9] border border-[#EFE7DA] py-2 px-1">
-                    <div className="text-[10px] text-[#8B7B6B]">예상 낭독</div>
-                    <div className="text-sm font-bold text-[#2F2822]">
-                      약 {rhythmReport.estimatedReadSeconds}초
-                    </div>
-                  </div>
-                  <div className="rounded-xl bg-[#FFFDF9] border border-[#EFE7DA] py-2 px-1">
-                    <div className="text-[10px] text-[#8B7B6B]">의성어·의태어</div>
-                    <div className="text-sm font-bold text-[#D97757]">
-                      {rhythmReport.detectedMimeticWords.length}개
-                    </div>
-                  </div>
-                </div>
-
-                <p className="text-xs text-[#6B5E52] leading-relaxed">
-                  {rhythmReport.summaryMessage}
-                </p>
-
-                {rhythmReport.sentences.some((s) => s.isTooLong) && (
-                  <div className="rounded-xl bg-[#FCF4DF]/75 border border-[#EED9A1] p-2.5 text-[11px] text-[#6B4E10] space-y-1">
-                    {rhythmReport.sentences
-                      .filter((s) => s.isTooLong)
-                      .slice(0, 2)
-                      .map((s, i) => (
-                        <p key={`long-${i}`}>
-                          • “{s.text.slice(0, 20)}…” ({s.charCount}자) →{' '}
-                          {s.suggestion}
-                        </p>
-                      ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* 페이지 삽화 미리보기 & 생성 */}
-            <div className="rounded-2xl border border-[#E8DFD1] bg-[#FAF6EE]/60 p-3.5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-bold text-[#2F2822]">
-                  {currentPage.pageNumber}쪽 삽화
-                </span>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleGeneratePageArt()}
-                    disabled={illustBusy}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#D97757] hover:bg-[#C66546] disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
-                  >
-                    <Wand2 className="w-3.5 h-3.5" />
-                    <span>{illustBusy ? '그리는 중...' : '이 장면 삽화 그리기'}</span>
-                  </button>
-                  <label className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[#E8DFD1] bg-[#FFFDF9] text-xs font-medium text-[#2F2822] cursor-pointer">
-                    <ImagePlus className="w-3.5 h-3.5" />
-                    <span>업로드</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handleUploadPageArt}
-                      className="hidden"
-                    />
-                  </label>
-                </div>
-              </div>
-
-              {currentPage.imageUrl ? (
-                <div className="aspect-[4/3] max-h-56 w-full rounded-xl overflow-hidden border border-[#E8DFD1] bg-[#FFFDF9]">
-                  <img
-                    src={currentPage.imageUrl}
-                    alt={`${currentPage.pageNumber}쪽 삽화`}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-              ) : (
-                <div className="h-28 rounded-xl border border-dashed border-[#D6C9B6] flex items-center justify-center text-xs text-[#8B7B6B]">
-                  아직 삽화가 없어요. 위 버튼으로 바로 그려볼 수 있어요.
-                </div>
+            <div className="flex items-center gap-2">
+              <button type="button" className={secondaryBtn} onClick={handleToggleSpeakPage}>
+                {isSpeakingPage ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                {isSpeakingPage ? '멈춤' : '들어보기'}
+              </button>
+              {!focusMode && (
+                <button
+                  type="button"
+                  className={helperOpen ? primaryBtn : secondaryBtn}
+                  onClick={() => setHelperOpen((v) => !v)}
+                  aria-expanded={helperOpen}
+                >
+                  <Sparkles className="w-4 h-4" />
+                  도움받기
+                </button>
               )}
             </div>
           </div>
+
+          {/* AI 초안 참고 글 */}
+          {currentPage.referenceText && (
+            <div className="rounded-xl bg-[#F0EDF6] p-3 space-y-2">
+              <button
+                type="button"
+                onClick={() => setShowReference((v) => !v)}
+                className="w-full min-h-11 flex items-center justify-between gap-2 text-sm font-semibold text-[#675785] cursor-pointer"
+                aria-expanded={showReference}
+              >
+                <span>AI 초안 (참고용) — 보고 내 말로 바꿔 써요</span>
+                <span>{showReference ? '접기' : '펼치기'}</span>
+              </button>
+              {showReference && (
+                <>
+                  <p className="font-serif-book text-base text-[#2F2822] leading-relaxed whitespace-pre-line">
+                    {currentPage.referenceText}
+                  </p>
+                  {!currentPage.text.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => updateCurrentPage({ text: currentPage.referenceText ?? '', aiAssisted: true })}
+                      className={secondaryBtn}
+                    >
+                      AI 글을 가져와서 고쳐 쓰기
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          <textarea
+            ref={textareaRef}
+            rows={focusMode ? 14 : 9}
+            value={currentPage.text}
+            onChange={(e) => updateCurrentPage({ text: e.target.value })}
+            placeholder={
+              currentPage.referenceText
+                ? '위 AI 초안을 보며, 이 쪽 이야기를 내 문장으로 써 보세요…'
+                : '아이에게 들려줄 이야기를 적어 보세요. 길게 써도 괜찮아요 — 나중에 길잡이 4단계에서 쪽을 나눌 수 있어요.'
+            }
+            aria-label={`${currentPage.pageNumber}쪽 원고`}
+            className="w-full manuscript-paper rounded-xl border border-[#E8DFD1] px-4 py-3 font-serif-book text-base sm:text-lg text-[#2F2822] focus:outline-none focus:border-[#D97757]"
+          />
+
+          {pagePaper && bookPaper && (
+            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#6B5E52]">
+              <span>
+                이 쪽 <strong className="text-[#2F2822]">{pagePaper.charCount}자</strong>
+              </span>
+              <span>
+                책 전체 <strong className="text-[#2F2822]">{bookPaper.charCount}자</strong> · 원고지 약{' '}
+                <strong className="text-[#2F2822]">{bookPaper.sheets}매</strong>
+              </span>
+              {aiPageCount > 0 && <span className="text-[#675785]">AI 도움 {aiPageCount}쪽</span>}
+              <span className="ml-auto" role="status">
+                {savedLabel}
+              </span>
+            </p>
+          )}
+
+          {/* 원고지 아래 도구: 쪽 메모 · 읽기 점검 · 그림 */}
+          <div className="flex flex-wrap gap-1 border-t border-[#EFE7DA] pt-3">
+            <button
+              type="button"
+              className={toolBtn(showMemo)}
+              onClick={() => setShowMemo((v) => !v)}
+              aria-expanded={showMemo}
+            >
+              쪽 메모
+            </button>
+            {rhythmReport && (
+              <button
+                type="button"
+                className={toolBtn(showRhythm)}
+                onClick={() => setShowRhythm((v) => !v)}
+                aria-expanded={showRhythm}
+              >
+                읽기 자동 점검 · {rhythmReport.scoreLabel}
+              </button>
+            )}
+            <button
+              type="button"
+              className={toolBtn(artOpen)}
+              onClick={() => setShowArt(!artOpen)}
+              aria-expanded={artOpen}
+            >
+              이 쪽 그림
+            </button>
+          </div>
+
+          {showMemo && (
+            <div className="space-y-3">
+              <label className="block space-y-1.5">
+                <span className="text-sm text-[#6B5E52]">그림 장면 메모 (누가 어디서 무엇을)</span>
+                <input
+                  type="text"
+                  value={currentPage.sceneDescription}
+                  onChange={(e) => updateCurrentPage({ sceneDescription: e.target.value })}
+                  placeholder="예: 비 오는 골목, 우산 없는 다람쥐가 처마 밑에 웅크려 있다"
+                  className={inputClass}
+                />
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-sm text-[#6B5E52]">읽어 주기 메모</span>
+                <input
+                  type="text"
+                  value={currentPage.narrationNote}
+                  onChange={(e) => updateCurrentPage({ narrationNote: e.target.value })}
+                  placeholder="예: 속삭이듯 천천히 읽어 주세요"
+                  className={inputClass}
+                />
+              </label>
+              {(composition.shot || composition.textPlace || composition.imageStory) && (
+                <p className="text-sm text-[#6B5E52]">
+                  구도: {[SHOT_LABELS[composition.shot], TEXT_PLACE_LABELS[composition.textPlace], composition.imageStory]
+                    .filter((v) => v && v !== '정하지 않음')
+                    .join(' · ')}
+                  {composition.pageTurn ? ' · 넘김' : ''}
+                </p>
+              )}
+            </div>
+          )}
+
+          {showRhythm && rhythmReport && (
+            <div className="rounded-xl bg-[#FAF6EE] p-3 space-y-2">
+              <p className="text-xs text-[#6B5E52]">
+                규칙으로 바로 재는 간단한 점검이에요. 자세한 평과 첨삭은 위 길잡이 2·3단계에서 받아요.
+              </p>
+              <p className="text-sm text-[#2F2822]">
+                평균 문장 {rhythmReport.avgCharsPerSentence}자 (권장 {rhythmReport.recommendedMaxChars}자 안) · 읽는 데 약{' '}
+                {rhythmReport.estimatedReadSeconds}초 · 소리·모양 흉내말 {rhythmReport.detectedMimeticWords.length}개
+              </p>
+              <p className="text-sm text-[#6B5E52] leading-relaxed">{rhythmReport.summaryMessage}</p>
+              {rhythmReport.sentences
+                .filter((s) => s.isTooLong)
+                .slice(0, 3)
+                .map((s, i) => (
+                  <p key={`long-${i}`} className="text-sm text-[#2F2822] border-l-4 border-[#EED9A1] pl-3">
+                    “{s.text.slice(0, 24)}…” ({s.charCount}자) → {s.suggestion}
+                  </p>
+                ))}
+            </div>
+          )}
+
+          {artOpen && (
+            <div className="space-y-3">
+              {currentPage.imageUrl ? (
+                <div className="relative aspect-[4/3] max-h-64 w-full rounded-xl overflow-hidden bg-[#FAF6EE]">
+                  <img
+                    src={currentPage.imageUrl}
+                    alt={`${currentPage.pageNumber}쪽 그림`}
+                    className="w-full h-full object-cover"
+                  />
+                  {(currentPage.isSketch || currentPage.imageKind === 'rough') && (
+                    <span className="absolute left-2 top-2 rounded-full bg-[#FFFDF9] px-2 py-0.5 text-xs font-bold text-[#6B5E52]">
+                      {currentPage.isSketch ? '임시 스케치' : '러프'}
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <p className="rounded-xl bg-[#FAF6EE] p-4 text-sm text-[#6B5E52]">
+                  아직 그림이 없어요. 그림은 보통 길잡이 6단계(러프 더미북)에서 한꺼번에 그려요.
+                </p>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className={secondaryBtn}
+                  onClick={() => void handleGeneratePageArt()}
+                  disabled={illustBusy}
+                >
+                  {illustBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}
+                  {illustBusy ? '그리는 중…' : '이 장면 그리기'}
+                </button>
+                <label className={secondaryBtn}>
+                  <ImagePlus className="w-4 h-4" />내 그림 넣기
+                  <input type="file" accept="image/*" onChange={handleUploadPageArt} className="hidden" />
+                </label>
+              </div>
+            </div>
+          )}
         </section>
 
-        {/* 우측: 수석 편집자 코칭 / 퇴고 체크리스트 / 표현 보물상자 */}
-        {!focusMode && (
-          <aside
-            className={`${
-              mobilePane === 'assistant' ? 'flex' : 'hidden xl:flex'
-            } xl:col-span-4 atelier-card rounded-3xl overflow-hidden flex-col`}
-          >
-            <div className="grid grid-cols-4 border-b border-[#EFE7DA] bg-[#FAF6EE]">
-              {(
-                [
-                  { id: 'coaching', label: 'AI 편집자' },
-                  { id: 'diagnosis', label: '전체 진단' },
-                  { id: 'checklist', label: '퇴고 10선' },
-                  { id: 'treasure', label: '표현 보물' },
-                ] as { id: RightTab; label: string }[]
-              ).map((t) => (
+        {/* 도움받기: PC는 오른쪽 서랍, 휴대폰은 아래에서 올라오는 판 */}
+        {helperOpen && !focusMode && (
+          <>
+            <button
+              type="button"
+              aria-label="도움받기 닫기"
+              className="xl:hidden fixed inset-0 z-40 bg-black/30 cursor-default"
+              onClick={() => setHelperOpen(false)}
+            />
+            <aside
+              className="fixed inset-x-0 bottom-0 z-50 max-h-[80vh] rounded-t-3xl xl:static xl:z-auto xl:max-h-none xl:rounded-2xl atelier-card flex flex-col overflow-hidden"
+              aria-label="도움받기"
+            >
+              <div className="flex items-center gap-1 border-b border-[#EFE7DA] px-2 pt-2">
+                {(
+                  [
+                    { id: 'coaching', label: '이 쪽 코칭' },
+                    { id: 'treasure', label: '좋은 표현' },
+                    { id: 'checklist', label: '다듬기 10가지' },
+                  ] as { id: RightTab; label: string }[]
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setRightTab(t.id)}
+                    aria-pressed={rightTab === t.id}
+                    className={`flex-1 min-h-11 text-sm font-bold whitespace-nowrap border-b-2 cursor-pointer ${
+                      rightTab === t.id ? 'border-[#D97757] text-[#B35638]' : 'border-transparent text-[#6B5E52]'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
                 <button
-                  key={t.id}
                   type="button"
-                  onClick={() => setRightTab(t.id)}
-                  className={`py-3 text-xs font-bold cursor-pointer transition-colors border-b-2 ${
-                    rightTab === t.id
-                      ? 'border-[#D97757] text-[#D97757] bg-[#FFFDF9]'
-                      : 'border-transparent text-[#6B5E52] hover:text-[#2F2822]'
-                  }`}
+                  onClick={() => setHelperOpen(false)}
+                  aria-label="도움받기 닫기"
+                  className="w-11 h-11 shrink-0 inline-flex items-center justify-center rounded-xl text-[#6B5E52] hover:bg-[#FAF6EE] cursor-pointer"
                 >
-                  {t.label}
+                  <X className="w-5 h-5" />
                 </button>
-              ))}
-            </div>
+              </div>
 
-            <div className="p-5 max-h-[720px] overflow-y-auto space-y-4">
-              {rightTab === 'coaching' && (
-                <div className="space-y-4">
-                  <div className="rounded-2xl bg-[#F9EAE4]/60 border border-[#ECCAC0] p-4 space-y-2">
-                    <div className="flex items-center gap-2 text-xs font-bold text-[#B35638]">
-                      <MessageSquareHeart className="w-4 h-4" />
-                      아동문학 수석 편집자 첨삭실
-                    </div>
-                    <p className="text-xs text-[#6B5E52] leading-relaxed">
-                      지금 쓰신 {currentPage.pageNumber}쪽 원고를 소리 내어 읽는 관점에서 분석하고, 따뜻한 리라이팅 제안을 드립니다.
+              <div className="p-4 overflow-y-auto xl:max-h-[720px] space-y-4 safe-bottom">
+                {rightTab === 'coaching' && (
+                  <div className="space-y-4">
+                    <p className="text-sm text-[#6B5E52]">
+                      지금 쓰는 {currentPage.pageNumber}쪽만 편집자가 읽고 바로 조언해요. 원고 전체 평은 길잡이 2단계에서 받아요.
                     </p>
                     <button
                       type="button"
                       onClick={() => void handleRequestCoaching()}
                       disabled={coachingBusy}
-                      className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-[#D97757] hover:bg-[#C66546] disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                      className={`${primaryBtn} w-full`}
                     >
-                      {coachingBusy ? (
-                        <>
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                          <span>편집자가 원고를 읽고 있어요...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Sparkles className="w-4 h-4" />
-                          <span>이 페이지 코칭 받기</span>
-                        </>
-                      )}
+                      {coachingBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                      {coachingBusy ? '편집자가 읽고 있어요…' : `${currentPage.pageNumber}쪽 코칭 받기`}
                     </button>
-                  </div>
 
-                  {coaching && (
-                    <div className="space-y-4">
-                      <div className="rounded-2xl bg-[#FAF6EE] border border-[#E8DFD1] p-4 space-y-3">
-                        <p className="text-xs text-[#2F2822] leading-relaxed font-medium">
-                          {coaching.overallComment}
-                        </p>
+                    {coaching && (
+                      <div className="space-y-4">
+                        <p className="text-base text-[#2F2822] leading-relaxed">{coaching.overallComment}</p>
                         <div className="space-y-1.5">
                           {SCORE_LABELS.map((item) => {
                             const val = coaching.scores[item.key];
                             return (
-                              <div
-                                key={item.key}
-                                className="flex items-center gap-2 text-[11px]"
-                              >
-                                <span className="w-20 text-[#6B5E52]">
-                                  {item.label}
-                                </span>
-                                <div className="flex-1 h-2 rounded-full bg-[#E8DFD1] overflow-hidden">
+                              <div key={item.key} className="flex items-center gap-2 text-xs">
+                                <span className="w-20 text-[#6B5E52]">{item.label}</span>
+                                <div className="flex-1 h-2 rounded-full bg-[#EFE7DA] overflow-hidden">
                                   <div
-                                    className="h-full rounded-full bg-[#6E8B74]"
+                                    className="h-full rounded-full bg-[#7DA386]"
                                     style={{ width: `${(val / 5) * 100}%` }}
                                   />
                                 </div>
-                                <span className="w-6 text-right font-bold text-[#2F2822]">
-                                  {val}/5
-                                </span>
+                                <span className="w-8 text-right font-bold text-[#2F2822]">{val}/5</span>
                               </div>
                             );
                           })}
                         </div>
-                      </div>
-
-                      <div className="rounded-2xl bg-[#EAF1EB]/60 border border-[#C9DEC9] p-4 space-y-1.5">
-                        <div className="text-xs font-bold text-[#3C5B42]">
-                          반짝이는 강점
+                        <div className="space-y-1.5">
+                          <h4 className="text-sm font-bold text-[#3C5B42]">좋은 점</h4>
+                          <ul className="space-y-1 text-sm text-[#2F2822]">
+                            {coaching.strengths.map((s, i) => (
+                              <li key={`str-${i}`}>• {s}</li>
+                            ))}
+                          </ul>
                         </div>
-                        <ul className="text-xs text-[#2F2822] space-y-1">
-                          {coaching.strengths.map((s, i) => (
-                            <li key={`str-${i}`}>• {s}</li>
-                          ))}
-                        </ul>
-                      </div>
-
-                      <div className="rounded-2xl bg-[#FCF4DF]/60 border border-[#EED9A1] p-4 space-y-1.5">
-                        <div className="text-xs font-bold text-[#8A6719]">
-                          더 좋아질 포인트
+                        <div className="space-y-1.5">
+                          <h4 className="text-sm font-bold text-[#8A6719]">더 좋아질 점</h4>
+                          <ul className="space-y-1 text-sm text-[#2F2822]">
+                            {coaching.improvements.map((s, i) => (
+                              <li key={`imp-${i}`}>• {s}</li>
+                            ))}
+                          </ul>
                         </div>
-                        <ul className="text-xs text-[#2F2822] space-y-1">
-                          {coaching.improvements.map((s, i) => (
-                            <li key={`imp-${i}`}>• {s}</li>
-                          ))}
-                        </ul>
-                      </div>
-
-                      <div className="rounded-2xl bg-[#FFFDF9] border border-[#D97757]/50 p-4 space-y-2.5">
-                        <div className="text-xs font-bold text-[#D97757]">
-                          편집자의 고쳐 쓰기 예시
-                        </div>
-                        {currentPage &&
-                          !(rewriteUndo && rewriteUndo.pageId === currentPage.id) &&
-                          currentPage.text.trim() !== coaching.rewriteSuggestion.trim() && (
-                            <div className="rounded-xl bg-[#FAF6EE] border border-[#EFE7DA] p-2.5">
-                              <div className="text-[11px] font-bold text-[#8B7B6B] mb-1">
-                                지금 내 원고
-                              </div>
-                              <p className="font-serif-book text-sm text-[#6B5E52] leading-relaxed whitespace-pre-line">
-                                {currentPage.text}
-                              </p>
-                            </div>
+                        <div className="rounded-xl bg-[#FAF6EE] p-3 space-y-2">
+                          <h4 className="text-sm font-bold text-[#2F2822]">편집자의 고쳐 쓰기 예시</h4>
+                          <p className="font-serif-book text-base text-[#2F2822] leading-relaxed whitespace-pre-line">
+                            {coaching.rewriteSuggestion}
+                          </p>
+                          <p className="text-xs text-[#6B5E52]">
+                            예시는 참고용이에요. 투고 원고는 직접 고쳐 쓴 글이어야 해요.
+                          </p>
+                          {rewriteUndo && rewriteUndo.pageId === currentPage.id ? (
+                            <button type="button" onClick={handleUndoRewrite} className={`${secondaryBtn} w-full`}>
+                              되돌리기 (넣기 전 원고로)
+                            </button>
+                          ) : (
+                            <button type="button" onClick={handleApplyRewrite} className={`${secondaryBtn} w-full`}>
+                              이 예시를 원고에 넣기 (되돌릴 수 있어요)
+                            </button>
                           )}
-                        <div className="text-[11px] font-bold text-[#8B7B6B]">
-                          편집자 예시
                         </div>
-                        <p className="font-serif-book text-sm text-[#2F2822] leading-relaxed whitespace-pre-line">
-                          {coaching.rewriteSuggestion}
-                        </p>
-                        <p className="text-[11px] text-[#6B5E52] leading-relaxed">
-                          예시는 참고용이에요. 공모전·투고 원고는 직접 고쳐 쓴 글이어야 해요
-                          (응모 요강의 AI 사용 규정을 꼭 확인하세요).
-                        </p>
-                        {rewriteUndo && currentPage && rewriteUndo.pageId === currentPage.id ? (
-                          <button
-                            type="button"
-                            onClick={handleUndoRewrite}
-                            className="w-full min-h-11 py-2 rounded-xl border border-[#2F2822] text-[#2F2822] text-xs font-semibold cursor-pointer"
-                          >
-                            되돌리기 (넣기 전 원고로)
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={handleApplyRewrite}
-                            className="w-full min-h-11 py-2 rounded-xl bg-[#2F2822] hover:bg-[#463C34] text-white text-xs font-semibold cursor-pointer"
-                          >
-                            이 예시를 원고에 넣기 (되돌릴 수 있어요)
-                          </button>
-                        )}
                       </div>
-
-                      <p className="text-xs text-[#6B5E52] italic bg-[#FAF6EE] rounded-xl p-3 border border-[#EFE7DA]">
-                        “{coaching.encouragement}”
-                      </p>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {rightTab === 'diagnosis' && (
-                <div className="space-y-4">
-                  <div className="rounded-2xl bg-[#FAF6EE] border border-[#E8DFD1] p-4 space-y-2">
-                    <div className="flex items-center gap-2 text-xs font-bold text-[#2F2822]">
-                      <ClipboardList className="w-4 h-4 text-[#6E8B74]" />
-                      원고 전체 진단 (8가지)
-                    </div>
-                    <p className="text-xs text-[#6B5E52] leading-relaxed">
-                      한 쪽씩이 아니라 처음부터 끝까지 읽고 첫 장면, 욕망과 결핍, 구조, 결말 여운, 연령, 고유함, 그림책다움, 문장 리듬을 봐요.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => void handleDiagnose()}
-                      disabled={diagnosisBusy}
-                      className="w-full inline-flex items-center justify-center gap-1.5 min-h-11 rounded-xl bg-[#6E8B74] hover:bg-[#5B7660] disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
-                    >
-                      {diagnosisBusy ? (
-                        <>
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                          <span>원고 전체를 읽는 중...</span>
-                        </>
-                      ) : (
-                        <span>{diagnosis ? '다시 진단하기' : '진단 받기'}</span>
-                      )}
-                    </button>
+                    )}
                   </div>
-                  {diagnosis && (
-                    <div className="space-y-3">
-                      <p className="text-xs text-[#2F2822] leading-relaxed">{diagnosis.summary}</p>
-                      <div className="rounded-2xl bg-[#F9EAE4]/70 border border-[#ECCAC0] p-3 text-xs text-[#7A3B22] leading-relaxed">
-                        <strong>먼저 고칠 것: </strong>
-                        {diagnosis.topPriority}
-                      </div>
-                      <ul className="space-y-2">
-                        {diagnosis.items.map((it) => (
-                          <li key={it.key} className="rounded-2xl border border-[#E8DFD1] bg-[#FFFDF9] p-3 space-y-1.5">
-                            <div className="flex items-center gap-2 text-[11px]">
-                              <span className="w-20 font-bold text-[#2F2822]">{it.label}</span>
-                              <div className="flex-1 h-2 rounded-full bg-[#E8DFD1] overflow-hidden">
-                                <div
-                                  className={`h-full rounded-full ${it.score <= 2 ? 'bg-[#D97757]' : 'bg-[#6E8B74]'}`}
-                                  style={{ width: `${(it.score / 5) * 100}%` }}
-                                />
-                              </div>
-                              <span className="w-7 text-right font-bold text-[#2F2822]">{it.score}/5</span>
-                            </div>
-                            <p className="text-[11px] text-[#6B5E52] leading-relaxed">{it.comment}</p>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                </div>
-              )}
+                )}
 
-              {rightTab === 'checklist' && (
-                <div className="space-y-3">
-                  <div className="flex items-center gap-2 text-xs font-bold text-[#2F2822]">
-                    <CheckSquare className="w-4 h-4 text-[#6E8B74]" />
-                    동화 퇴고 10가지 황금 체크리스트
-                  </div>
-                  <div className="space-y-2">
+                {rightTab === 'checklist' && (
+                  <ul className="space-y-2">
                     {REVISION_CHECKLIST.map((item) => {
                       const checked = Boolean(checkedIds[item.id]);
                       return (
-                        <label
-                          key={item.id}
-                          className={`block rounded-2xl border p-3 cursor-pointer transition-colors ${
-                            checked
-                              ? 'bg-[#EAF1EB]/60 border-[#6E8B74]'
-                              : 'bg-[#FAF6EE]/60 border-[#E8DFD1]'
-                          }`}
-                        >
-                          <div className="flex items-start gap-2.5">
+                        <li key={item.id}>
+                          <label
+                            className={`flex items-start gap-3 rounded-xl p-3 cursor-pointer ${
+                              checked ? 'bg-[#EAF1EB]' : 'bg-[#FAF6EE]'
+                            }`}
+                          >
                             <input
                               type="checkbox"
                               checked={checked}
-                              onChange={(e) =>
-                                setCheckedIds((prev) => ({
-                                  ...prev,
-                                  [item.id]: e.target.checked,
-                                }))
-                              }
-                              className="mt-1 accent-[#6E8B74]"
+                              onChange={(e) => setCheckedIds((prev) => ({ ...prev, [item.id]: e.target.checked }))}
+                              className="mt-0.5 w-5 h-5 shrink-0 accent-[#6E8B74]"
                             />
-                            <div className="space-y-1">
-                              <div className="text-xs font-bold text-[#2F2822]">
-                                {item.title}
-                              </div>
-                              <p className="text-[11px] text-[#6B5E52] leading-snug">
-                                {item.description}
-                              </p>
-                              <p className="text-[10px] text-[#44634A]">
-                                {item.ageHint}
-                              </p>
-                            </div>
-                          </div>
-                        </label>
+                            <span className="space-y-0.5">
+                              <span className="block text-sm font-bold text-[#2F2822]">{item.title}</span>
+                              <span className="block text-xs text-[#6B5E52] leading-relaxed">{item.description}</span>
+                            </span>
+                          </label>
+                        </li>
                       );
                     })}
-                  </div>
-                </div>
-              )}
+                  </ul>
+                )}
 
-              {rightTab === 'treasure' && (
-                <div className="space-y-3">
-                  <p className="text-xs text-[#6B5E52]">
-                    원하는 표현을 클릭하면 커서 위치에 바로 들어갑니다.
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {TREASURE_TABS.map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => setTreasureCat(t.id)}
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold cursor-pointer ${
-                          treasureCat === t.id
-                            ? 'bg-[#D97757] text-white'
-                            : 'bg-[#FAF6EE] border border-[#E8DFD1] text-[#6B5E52]'
-                        }`}
-                      >
-                        {t.label}
-                      </button>
-                    ))}
+                {rightTab === 'treasure' && (
+                  <div className="space-y-3">
+                    <p className="text-sm text-[#6B5E52]">누르면 원고지의 글자 쓰던 자리에 들어가요.</p>
+                    <div className="flex gap-1.5 overflow-x-auto whitespace-nowrap pb-1">
+                      {TREASURE_TABS.map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => setTreasureCat(t.id)}
+                          aria-pressed={treasureCat === t.id}
+                          className={`shrink-0 min-h-11 px-3 rounded-xl text-sm font-semibold cursor-pointer ${
+                            treasureCat === t.id ? 'bg-[#F9EAE4] text-[#B35638]' : 'bg-[#FAF6EE] text-[#6B5E52]'
+                          }`}
+                        >
+                          {t.label}
+                        </button>
+                      ))}
+                    </div>
+                    <ul className="space-y-2">
+                      {(treasureCat === 'verbs'
+                        ? SPEECH_VERBS.map((v) => ({ key: v.verb, head: v.verb, insert: v.verb, sub: v.nuance, ex: v.example }))
+                        : treasureCat === 'formulas'
+                        ? [...STORY_OPENERS.map((o) => ({ ...o, kind: '첫 문장' })), ...STORY_CLOSERS.map((c) => ({ ...c, kind: '끝 문장' }))].map(
+                            (o) => ({ key: o.label, head: `${o.kind} · ${o.label}`, insert: o.example, sub: o.pattern, ex: o.example })
+                          )
+                        : filteredExpressions.map((e) => ({ key: e.word, head: e.word, insert: e.word, sub: e.meaning, ex: e.example }))
+                      ).map((it) => (
+                        <li key={it.key}>
+                          <button
+                            type="button"
+                            onClick={() => insertSnippetAtCursor(it.insert)}
+                            className="w-full text-left rounded-xl bg-[#FAF6EE] hover:bg-[#F3ECE0] p-3 cursor-pointer"
+                          >
+                            <span className="block text-sm font-bold text-[#B35638]">{it.head}</span>
+                            <span className="block text-xs text-[#6B5E52] mt-0.5">{it.sub}</span>
+                            <span className="block font-serif-book text-sm text-[#2F2822] mt-1">예: {it.ex}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
-
-                  {treasureCat === 'verbs' ? (
-                    <div className="space-y-2">
-                      {SPEECH_VERBS.map((v) => (
-                        <button
-                          key={v.verb}
-                          type="button"
-                          onClick={() => insertSnippetAtCursor(v.verb)}
-                          className="w-full text-left rounded-xl border border-[#E8DFD1] bg-[#FAF6EE]/60 hover:bg-[#F9EAE4]/60 p-3 cursor-pointer transition-colors"
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-[#D97757]">
-                              {v.verb}
-                            </span>
-                            <span className="text-[10px] text-[#8B7B6B]">
-                              클릭해 삽입
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-[#6B5E52] mt-0.5">
-                            {v.nuance}
-                          </p>
-                          <p className="text-[11px] font-serif-book text-[#2F2822] mt-1">
-                            예: {v.example}
-                          </p>
-                        </button>
-                      ))}
-                    </div>
-                  ) : treasureCat === 'formulas' ? (
-                    <div className="space-y-3">
-                      <div className="text-xs font-bold text-[#44634A]">
-                        마음을 끄는 첫 문장 공식
-                      </div>
-                      {STORY_OPENERS.map((op) => (
-                        <button
-                          key={op.label}
-                          type="button"
-                          onClick={() => insertSnippetAtCursor(op.example)}
-                          className="w-full text-left rounded-xl border border-[#E8DFD1] bg-[#FAF6EE]/60 hover:bg-[#EAF1EB]/60 p-3 cursor-pointer"
-                        >
-                          <div className="text-xs font-bold text-[#2F2822]">
-                            {op.label}
-                          </div>
-                          <div className="text-[11px] text-[#6B5E52] mt-0.5">
-                            {op.pattern}
-                          </div>
-                          <div className="text-[11px] font-serif-book text-[#44634A] mt-1">
-                            예: {op.example}
-                          </div>
-                        </button>
-                      ))}
-                      <div className="text-xs font-bold text-[#675785] pt-2">
-                        여운이 남는 마지막 문장 공식
-                      </div>
-                      {STORY_CLOSERS.map((cl) => (
-                        <button
-                          key={cl.label}
-                          type="button"
-                          onClick={() => insertSnippetAtCursor(cl.example)}
-                          className="w-full text-left rounded-xl border border-[#E8DFD1] bg-[#FAF6EE]/60 hover:bg-[#F0EDF6]/60 p-3 cursor-pointer"
-                        >
-                          <div className="text-xs font-bold text-[#2F2822]">
-                            {cl.label}
-                          </div>
-                          <div className="text-[11px] text-[#6B5E52] mt-0.5">
-                            {cl.pattern}
-                          </div>
-                          <div className="text-[11px] font-serif-book text-[#675785] mt-1">
-                            예: {cl.example}
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="space-y-2">
-                      {filteredExpressions.map((exp) => (
-                        <button
-                          key={exp.word}
-                          type="button"
-                          onClick={() => insertSnippetAtCursor(exp.word)}
-                          className="w-full text-left rounded-xl border border-[#E8DFD1] bg-[#FAF6EE]/60 hover:bg-[#F9EAE4]/60 p-3 cursor-pointer transition-colors"
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-[#D97757]">
-                              {exp.word}
-                            </span>
-                            <span className="text-[10px] text-[#8B7B6B]">
-                              클릭해 삽입
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-[#6B5E52] mt-0.5">
-                            {exp.meaning}
-                          </p>
-                          <p className="text-[11px] font-serif-book text-[#2F2822] mt-1">
-                            예: {exp.example}
-                          </p>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          </aside>
+                )}
+              </div>
+            </aside>
+          </>
         )}
       </div>
     </div>

@@ -63,6 +63,11 @@ function getAgeGuideline(ageGroup: AgeGroup) {
   return AGE_GUIDELINES[ageGroup] ?? AGE_GUIDELINES.kindergarten;
 }
 
+/** 다른 서비스(그림책 길잡이 등)에서 쓰는 연령 기준 */
+export function ageGuidelineFor(ageGroup: AgeGroup) {
+  return getAgeGuideline(ageGroup);
+}
+
 function createId(prefix: string): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
@@ -1309,9 +1314,11 @@ export async function generateIllustration(params: {
   characterBible: string;
   style: ArtStyleId;
   settings: AuthorSettings;
+  /** 화풍 대신 쓸 설명 (예: 더미북 러프 스케치) */
+  styleOverride?: string;
 }): Promise<string> {
-  const { scenePrompt, characterBible, style, settings } = params;
-  const styleDesc = ART_STYLE_PROMPTS[style].en;
+  const { scenePrompt, characterBible, style, settings, styleOverride } = params;
+  const styleDesc = styleOverride?.trim() || ART_STYLE_PROMPTS[style].en;
   const fullPrompt = [
     styleDesc,
     characterBible.trim(),
@@ -1368,6 +1375,25 @@ export async function generateIllustration(params: {
   throw new Error(
     `그림을 그리지 못했어요. ${combined.message} ※ 그림 AI는 Google에 결제를 등록한 키에서만 돼요(무료 키는 글만 돼요). 설정에서 「연결 확인」을 눌러 쓸 수 있는 그림 모델도 확인해 보세요.`
   );
+}
+
+/**
+ * JSON 으로 답을 받는 AI 요청 (체험판이 아닐 때만 부른다).
+ * 그림책 길잡이(전문가 합평·구도 회의·판매 점검)에서 쓴다.
+ */
+export async function askAiForJson(params: {
+  system: string;
+  prompt: string;
+  settings: AuthorSettings;
+}): Promise<unknown> {
+  const { system, prompt, settings } = params;
+  const rawText =
+    settings.provider === 'gemini'
+      ? await callGeminiText(`${system}
+
+${prompt}`, settings, true)
+      : await callOpenAiText(`${system} 반드시 유효한 JSON만 반환하세요.`, prompt, settings, true);
+  return parseJsonSafely<unknown>(rawText);
 }
 
 // --- Manuscript Coaching ---

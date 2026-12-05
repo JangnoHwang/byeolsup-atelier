@@ -281,6 +281,7 @@ export default function App() {
                 onOpenBook={handleOpenBook}
                 onNotify={notify}
                 onNavigate={setActiveTab}
+                onPrintBook={(b) => handlePreparePrint(b, 'spread')}
               />
             )}
 
