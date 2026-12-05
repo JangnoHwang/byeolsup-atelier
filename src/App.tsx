@@ -18,6 +18,7 @@ import {
   type PrintLayoutMode,
 } from './components/reader/PrintBookView';
 import { SettingsModal } from './components/settings/SettingsModal';
+import { HelpModal, hasSeenWelcome, WelcomeGuide } from './components/help/HelpModal';
 import { InstantStudioView } from './components/studio/InstantStudioView';
 import { WorkshopView } from './components/workshop/WorkshopView';
 import { WorldBibleView } from './components/world/WorldBibleView';
@@ -98,6 +99,8 @@ export default function App() {
   };
   const [printLayout, setPrintLayout] = useState<PrintLayoutMode>('spread');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [welcomeOpen, setWelcomeOpen] = useState(() => !hasSeenWelcome());
   const [mobileModalOpen, setMobileModalOpen] = useState(false);
   const [deferredInstallPrompt, setDeferredInstallPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
@@ -195,6 +198,7 @@ export default function App() {
           onSelectTab={setActiveTab}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenMobileModal={() => setMobileModalOpen(true)}
+          onOpenHelp={() => setHelpOpen(true)}
           theme={store.settings.theme}
           onChangeTheme={(theme) => store.updateSettings({ theme })}
           authorName={store.settings.authorName}
@@ -211,6 +215,7 @@ export default function App() {
             lastTabInGroup={lastTabInGroup}
             onOpenSettings={() => setSettingsOpen(true)}
             onOpenMobileModal={() => setMobileModalOpen(true)}
+            onOpenHelp={() => setHelpOpen(true)}
             theme={store.settings.theme}
             onCycleTheme={handleCycleTheme}
             provider={store.settings.provider}
@@ -411,6 +416,11 @@ export default function App() {
             onClose={() => setTransferOpen(false)}
             onNotify={notify}
           />
+        )}
+
+        {helpOpen && <HelpModal onClose={() => setHelpOpen(false)} />}
+        {welcomeOpen && store.isLoaded && (
+          <WelcomeGuide onClose={() => setWelcomeOpen(false)} onOpenHelp={() => setHelpOpen(true)} />
         )}
 
         {/* 설정 모달 */}

@@ -36,10 +36,13 @@ import {
   normalizeComposition,
   normalizeJourney,
   SHOT_LABELS,
+  withStepSaved,
   TEXT_PLACE_LABELS,
 } from '../../services/journey';
 import { primaryBtn, secondaryBtn } from '../common/ModalShell';
 import { JourneyPanel } from './journey/JourneyPanel';
+import { SplitPagesModal } from './SplitPagesModal';
+import { applySplit } from '../../services/pageSplitter';
 import { BookTransferModal } from '../library/BookTransferModal';
 import { SubmissionExportModal } from './SubmissionExportModal';
 import { VersionsModal } from './VersionsModal';
@@ -144,6 +147,7 @@ export function WorkshopView({
   const [showRhythm, setShowRhythm] = useState(false);
   /** null이면 단계·그림 여부로 저절로 정함 */
   const [showArt, setShowArt] = useState<boolean | null>(null);
+  const [splitOpen, setSplitOpen] = useState(false);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const editorRef = useRef<HTMLElement>(null);
@@ -764,6 +768,28 @@ export function WorkshopView({
         />
       )}
 
+      {splitOpen && (
+        <SplitPagesModal
+          pages={workingBook.pages}
+          initialIndex={pageIdx}
+          ageGroup={workingBook.ageGroup}
+          settings={settings}
+          onApply={(index, chunks, scenes) => {
+            const latest = workingRef.current ?? workingBook;
+            const before = withStepSaved(latest, 4, '쪽 나누기 전 원고');
+            const next = { ...before, pages: applySplit(before.pages, index, chunks, scenes) };
+            workingRef.current = next;
+            setWorkingBook(next);
+            setSplitOpen(false);
+            setPageIdx(index);
+            void persistBook(next).then(() =>
+              onNotify(`${chunks.length}쪽으로 나눴어요. 나누기 전 원고는 판본에 남겨 두었어요.`)
+            );
+          }}
+          onClose={() => setSplitOpen(false)}
+        />
+      )}
+
       {/* 작품 정보 */}
       {infoOpen && (
         <section className="atelier-card rounded-2xl p-4 sm:p-5 space-y-4" aria-label="작품 정보">
@@ -1059,6 +1085,20 @@ export function WorkshopView({
                 {savedLabel}
               </span>
             </p>
+          )}
+
+          {/* 한 쪽에 길게 썼으면 장면 나누기를 권한다 */}
+          {!focusMode && currentPage.text.replace(/\s/g, '').length >= 250 && (
+            <div className="rounded-xl bg-[#FCF4DF] p-3 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm text-[#2F2822]">
+                이 쪽 글이 길어요. 그림책은 한 장면에 짧은 글이 들어가요. AI가 장면이 바뀌는 곳을 찾아 쪽을 나눠 줄 수 있어요
+                (글은 그대로).
+              </p>
+              <button type="button" className={secondaryBtn} onClick={() => setSplitOpen(true)}>
+                <Sparkles className="w-4 h-4" />
+                AI로 장면 나누기
+              </button>
+            </div>
           )}
 
           {/* 원고지 아래 도구: 쪽 메모 · 읽기 점검 · 그림 */}

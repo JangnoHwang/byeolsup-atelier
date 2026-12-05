@@ -579,3 +579,90 @@ function demoMarket(book: StoryBook, stage: 'manuscript' | 'final', oneLiner: st
     generatedBy: 'demo',
   };
 }
+
+// ---------- AI 장면 나누기 ----------
+
+export interface SceneSplitResult {
+  /** 새 쪽이 시작하는 문장 번호 (0은 늘 첫 쪽) */
+  starts: number[];
+  /** 쪽마다 그림 장면 한 줄과 여기서 넘기는 까닭 */
+  notes: { scene: string; why: string }[];
+  generatedBy: AuthorSettings['provider'];
+}
+
+const SCENE_CUE = /^(그때|그런데|그러자|다음 날|이튿날|그날 밤|그날|어느 날|갑자기|한참|드디어|마침내|아침|저녁|밤이)/;
+
+/**
+ * 한 쪽에 길게 쓴 글을 그림책 장면으로 나눌 곳을 AI가 고른다.
+ * AI에게는 번호 붙인 문장을 주고 '어디서 끊을지'만 받는다 → 글은 한 글자도 바뀌지 않는다.
+ */
+export async function suggestSceneSplit(params: {
+  sentences: string[];
+  ageGroup: StoryBook['ageGroup'];
+  /** 이 글 말고 책에 이미 있는 쪽 수 */
+  otherPages: number;
+  settings: AuthorSettings;
+}): Promise<SceneSplitResult> {
+  const { sentences, ageGroup, otherPages, settings } = params;
+  if (sentences.length < 2) throw new Error('나눌 만큼 글이 길지 않아요. 두 문장 이상 써 주세요.');
+  const target = Math.max(2, Math.min(sentences.length, RECOMMENDED_SCENES.max - otherPages));
+  if (settings.provider === 'demo') return demoSceneSplit(sentences, target);
+
+  const system = `당신은 한국 그림책 편집자이자 아트디렉터입니다. 작가가 한 쪽에 길게 쓴 글을 그림책 장면(펼침면)으로 나눌 곳을 정합니다.
+절대 글을 고치거나 다시 쓰지 마세요. 문장 번호만 고릅니다. JSON만 반환하세요.`;
+  const prompt = `[읽을 아이] ${ageGuidelineFor(ageGroup)}
+[목표] 이 글을 약 ${target}개 장면으로 (그림책 전체는 보통 ${RECOMMENDED_SCENES.min}~${RECOMMENDED_SCENES.max}장면, 이미 다른 쪽이 ${otherPages}개 있어요)
+[나누는 기준]
+- 장소·시간이 바뀌거나, 새 인물이 나오거나, 그림이 크게 달라지는 곳에서 끊어요.
+- 쪽 끝 문장이 다음 장을 넘기고 싶게 끝나면 좋아요 (궁금증, "그러자…").
+- 한 장면의 글은 아이 나이에 맞는 길이로. 대사와 그 대사의 반응은 같은 장면에 둬요.
+[번호 붙인 문장]
+${sentences.map((s, i) => `[${i}] ${s.trim()}`).join('\n')}
+
+다음 JSON으로 답하세요:
+{ "pages": [ { "start": 0, "scene": "이 장면 그림 한 줄 (누가 어디서 무엇을)", "why": "여기서 시작하는 까닭 한 줄" } ] }
+start는 그 장면이 시작하는 문장 번호이고, 첫 장면은 반드시 0이에요. 작은 번호부터 차례로.`;
+
+  const raw = (await askAiForJson({ system, prompt, settings })) as { pages?: unknown } | null;
+  const pages = Array.isArray(raw?.pages) ? (raw!.pages as Record<string, unknown>[]) : [];
+  const seen = new Set<number>();
+  const picked = pages
+    .map((p) => ({
+      start: typeof p?.start === 'number' ? Math.round(p.start) : Number(p?.start),
+      scene: typeof p?.scene === 'string' ? p.scene.trim() : '',
+      why: typeof p?.why === 'string' ? p.why.trim() : '',
+    }))
+    .filter((p) => Number.isInteger(p.start) && p.start >= 0 && p.start < sentences.length)
+    .sort((a, b) => a.start - b.start)
+    .filter((p) => (seen.has(p.start) ? false : (seen.add(p.start), true)));
+  if (picked.length < 2) throw new Error('AI가 나눌 곳을 제대로 고르지 못했어요. 다시 해 보거나 「문장 수로」를 써 주세요.');
+  if (picked[0].start !== 0) picked.unshift({ start: 0, scene: '', why: '' });
+  return {
+    starts: picked.map((p) => p.start),
+    notes: picked.map((p) => ({ scene: p.scene, why: p.why })),
+    generatedBy: settings.provider,
+  };
+}
+
+/** 체험판: 장면이 바뀌는 말(그때·다음 날·갑자기…)과 길이로 어림 */
+function demoSceneSplit(sentences: string[], target: number): SceneSplitResult {
+  const per = Math.max(1, Math.round(sentences.length / target));
+  const starts = [0];
+  let since = 0;
+  for (let i = 1; i < sentences.length; i += 1) {
+    since += 1;
+    const cue = SCENE_CUE.test(sentences[i].trim()) && since >= Math.ceil(per / 2);
+    if (cue || since >= per) {
+      starts.push(i);
+      since = 0;
+    }
+  }
+  return {
+    starts,
+    notes: starts.map((n) => ({
+      scene: '',
+      why: SCENE_CUE.test(sentences[n].trim()) ? `"${sentences[n].trim().slice(0, 8)}…"에서 장면이 바뀌어요 (체험판 어림)` : '길이로 나눴어요 (체험판 어림)',
+    })),
+    generatedBy: 'demo',
+  };
+}

@@ -3,7 +3,7 @@
  */
 import type { AgeGroup, StoryPage } from '../types';
 
-export type SplitMethod = 'blankLine' | 'sentences';
+export type SplitMethod = 'blankLine' | 'sentences' | 'ai';
 
 /** 연령별로 한 쪽에 넣기 좋은 문장 수 (aiService 의 연령 기준과 맞춤) */
 export const SENTENCES_PER_PAGE: Record<AgeGroup, number> = {
@@ -64,8 +64,40 @@ function splitBySentences(text: string, perPage: number): string[] {
 }
 
 export function splitText(text: string, method: SplitMethod, perPage: number): string[] {
+  // 'ai' 는 화면에서 AI 결과(sentenceUnits + chunksFromStarts)로 따로 만든다
   const chunks = method === 'blankLine' ? splitByBlankLine(text) : splitBySentences(text, Math.max(1, perPage));
   return chunks.map((c) => c.replace(/\n+$/g, '').trim()).filter(Boolean);
+}
+
+/** AI 장면 나누기용: 글 전체를 문장 단위로 (문단 끝 표시 포함). 문장 글자는 그대로 */
+export interface SentenceUnit {
+  text: string;
+  paragraphEnd: boolean;
+}
+
+export function sentenceUnits(text: string): SentenceUnit[] {
+  const out: SentenceUnit[] = [];
+  for (const para of paragraphs(text)) {
+    const sentences = splitSentencesKeepSpacing(para);
+    sentences.forEach((sentence, i) => out.push({ text: sentence, paragraphEnd: i === sentences.length - 1 }));
+  }
+  return out;
+}
+
+/** 쪽이 시작하는 문장 번호들로 조각을 만든다 (글은 바꾸지 않고, 문단 끝은 빈 줄로 둔다) */
+export function chunksFromStarts(units: SentenceUnit[], starts: number[]): string[] {
+  const valid = [...new Set(starts.filter((n) => Number.isInteger(n) && n > 0 && n < units.length))].sort((a, b) => a - b);
+  const bounds = [0, ...valid, units.length];
+  const chunks: string[] = [];
+  for (let i = 0; i < bounds.length - 1; i += 1) {
+    let joined = '';
+    for (let j = bounds[i]; j < bounds[i + 1]; j += 1) {
+      joined += units[j].text;
+      if (units[j].paragraphEnd && j < bounds[i + 1] - 1) joined = `${joined.trimEnd()}\n\n`;
+    }
+    if (joined.trim()) chunks.push(joined.trim());
+  }
+  return chunks;
 }
 
 /** 커서 자리에서 둘로 */
@@ -78,16 +110,20 @@ export function splitAtCursor(text: string, cursor: number): [string, string] {
  * pages 의 index 번째 쪽을 chunks 로 바꾼다.
  * 첫 조각은 원래 쪽(그림·장면 메모·구도 그대로), 나머지는 새 쪽(글만).
  */
-export function applySplit(pages: StoryPage[], index: number, chunks: string[]): StoryPage[] {
+export function applySplit(pages: StoryPage[], index: number, chunks: string[], scenes?: string[]): StoryPage[] {
   const target = pages[index];
   if (!target || chunks.length === 0) return pages;
   const stamp = Date.now();
-  const first: StoryPage = { ...target, text: chunks[0] };
+  const first: StoryPage = {
+    ...target,
+    text: chunks[0],
+    sceneDescription: target.sceneDescription.trim() || scenes?.[0]?.trim() || '',
+  };
   const added: StoryPage[] = chunks.slice(1).map((text, i) => ({
     id: `page-${stamp}-${i + 2}`,
     pageNumber: 0,
     text,
-    sceneDescription: '',
+    sceneDescription: scenes?.[i + 1]?.trim() ?? '',
     imagePrompt: '',
     narrationNote: '',
     aiAssisted: target.aiAssisted,

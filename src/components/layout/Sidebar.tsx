@@ -7,6 +7,7 @@ import {
   Home,
   Mailbox,
   Moon,
+  HelpCircle,
   Settings,
   Smartphone,
   Sparkles,
@@ -21,6 +22,7 @@ interface SidebarProps {
   onSelectTab: (tab: NavTab) => void;
   onOpenSettings: () => void;
   onOpenMobileModal: () => void;
+  onOpenHelp: () => void;
   theme: ThemeId;
   onChangeTheme: (theme: ThemeId) => void;
   authorName: string;
@@ -65,6 +67,7 @@ export function Sidebar({
   onSelectTab,
   onOpenSettings,
   onOpenMobileModal,
+  onOpenHelp,
   theme,
   onChangeTheme,
   authorName,
@@ -199,6 +202,14 @@ export function Sidebar({
         >
           <Smartphone className="w-4 h-4" />
           <span>스마트폰 앱 · QR 연결</span>
+        </button>
+        <button
+          type="button"
+          onClick={onOpenHelp}
+          className="w-full flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl border border-[#E8DFD1] bg-[#FFFDF9] hover:bg-[#F3ECE0] text-sm font-medium text-[#2F2822] transition-colors cursor-pointer"
+        >
+          <HelpCircle className="w-4 h-4 text-[#6B5E52]" />
+          <span>도움말 · 앱 설명서</span>
         </button>
         <button
           type="button"

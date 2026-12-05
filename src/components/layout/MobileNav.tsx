@@ -5,6 +5,7 @@ import {
   GraduationCap,
   Home,
   Moon,
+  HelpCircle,
   Settings,
   Smartphone,
   Sun,
@@ -18,6 +19,7 @@ interface MobileNavProps {
   lastTabInGroup: Record<string, NavTab>;
   onOpenSettings: () => void;
   onOpenMobileModal: () => void;
+  onOpenHelp: () => void;
   theme: ThemeId;
   onCycleTheme: () => void;
   provider: AIProviderMode;
@@ -98,6 +100,7 @@ export function MobileNav({
   lastTabInGroup,
   onOpenSettings,
   onOpenMobileModal,
+  onOpenHelp,
   theme,
   onCycleTheme,
   provider,
@@ -120,7 +123,7 @@ export function MobileNav({
           <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#D97757] to-[#E5B85B] text-white flex items-center justify-center text-sm font-bold">
             별
           </span>
-          <span className="font-serif-book font-bold text-base min-[400px]:text-lg text-[#2F2822] whitespace-nowrap">
+          <span className="hidden min-[400px]:inline font-serif-book font-bold text-lg text-[#2F2822] whitespace-nowrap">
             별숲 아틀리에
           </span>
         </button>
@@ -158,6 +161,15 @@ export function MobileNav({
           >
             <Smartphone className="w-3.5 h-3.5" />
             <span className="hidden min-[400px]:inline">앱</span>
+          </button>
+          <button
+            type="button"
+            onClick={onOpenHelp}
+            className="inline-flex items-center justify-center min-h-11 min-w-11 rounded-lg border border-[#E8DFD1] bg-[#FAF6EE] text-[#2F2822]"
+            aria-label="도움말 · 앱 설명서"
+            title="도움말 · 앱 설명서"
+          >
+            <HelpCircle className="w-5 h-5" />
           </button>
           <button
             type="button"

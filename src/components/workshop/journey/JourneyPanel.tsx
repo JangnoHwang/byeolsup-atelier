@@ -264,9 +264,9 @@ export function JourneyPanel({
     });
   };
 
-  const applySplitChunks = async (index: number, chunks: string[]) => {
+  const applySplitChunks = async (index: number, chunks: string[], scenes?: string[]) => {
     const before = withStepSaved(latest(), 4, '쪽 나누기 전 원고');
-    await onSaveBook({ ...before, pages: applySplit(before.pages, index, chunks) });
+    await onSaveBook({ ...before, pages: applySplit(before.pages, index, chunks, scenes) });
     setSplitOpen(false);
     onNotify(`${chunks.length}쪽으로 나눴어요. 나누기 전 원고는 판본에 남겨 두었어요.`);
   };
@@ -938,7 +938,8 @@ export function JourneyPanel({
           pages={book.pages}
           initialIndex={longestIndex}
           ageGroup={book.ageGroup}
-          onApply={(i, chunks) => void applySplitChunks(i, chunks)}
+          settings={settings}
+          onApply={(i, chunks, scenes) => void applySplitChunks(i, chunks, scenes)}
           onClose={() => setSplitOpen(false)}
         />
       )}
